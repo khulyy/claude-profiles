@@ -76,7 +76,7 @@ claude-profiles which                        # who owns this folder?
 | `list` | Profiles, versions, running state. |
 | `open <name\|default>` | Open that profile's Claude Desktop. |
 | `update [name…\|--all]` | Rebuild from the current Claude.app (keeps login and data). Quit the profile first. |
-| `remove <name> [--purge]` | Remove the app. Data is kept unless `--purge`, which moves it to the Trash. |
+| `remove <name> [--purge [--yes]]` | Remove the app. Data is kept unless `--purge`, which moves it to the Trash (adopted folders need you to type the profile name, or `--yes`). |
 | `run <name\|default> [args]` | Run the `claude` CLI as a profile. |
 | `auto [args]` | Run `claude` as the profile mapped to the current folder (what the `claude` shell function calls). |
 | `map <folder> <name>` / `unmap <folder>` / `which [folder]` | Folder ↔ profile mapping. The longest matching folder wins. |
@@ -100,7 +100,7 @@ claude-profiles add work --data-dir "$HOME/Library/Application Support/Claude-Wo
                          --config-dir "$HOME/.claude-work"
 ```
 
-Nothing is copied or moved. The folders are used as they are, a folder can belong to only one profile, and `--data-dir` can't be the default Claude's own folder. `remove --purge` moves adopted folders to the Trash like any other profile's data.
+Nothing is copied or moved. The folders are used as they are, a folder can belong to only one profile, and `--data-dir` can't be the default Claude's own folder. `remove --purge` moves adopted folders to the Trash like any other profile's data, but because they existed before the profile it first lists them and makes you type the profile name (or pass `--yes`).
 
 ## Moving a project
 
@@ -117,7 +117,16 @@ claude-profiles move ~/old/place/site ~/work/site --apply --refs-only   # you al
 claude-profiles move --undo ~/.claude-profiles/backups/move-<time>
 ```
 
-It rewrites the paths in every profile's conversation records, renames the matching transcript folders under `projects/`, updates `.claude.json` and your folder map, backs up everything it edits, checks the result and rolls back if anything is wrong. It refuses while the affected Claude Desktop is running. The text inside transcript `.jsonl` files is not rewritten. Claude does not document these formats, so a Claude update can change them: read the dry run and keep the backup.
+It rewrites the paths in every profile's conversation records, renames the matching transcript folders under `projects/`, updates `.claude.json` and your folder map, backs up everything it edits, checks the result and rolls back if anything is wrong. **It stops** while the affected Claude Desktop is running, and while a Claude Code session has the folder as its working directory (`--force` overrides). Other programs that sit in the folder, like a terminal, only get a warning, because they may break when it moves. It also stops if the new place is on another disk or volume (move the folder yourself, then use `--refs-only`).
+
+**What it does not do, exactly:**
+
+- It matches transcript folders to real sub-folders at any depth (it skips `node_modules`, `.git`, `.venv`, `dist`, `build` and similar, and stops after 50,000 sub-folders). Transcript folders that start like your project's but match nothing on disk (a sub-folder you deleted, or a sibling such as `site-v2`) are listed in the dry run and left alone, because their names alone can't tell which they are.
+- If the old or new path contains emoji or is longer than 200 characters, it does **not** rename transcript folders, because Claude's naming for such paths is unverified here. Conversation records, `.claude.json` and the map are still updated, and the dry run says so.
+- The text inside transcript `.jsonl` files is not rewritten.
+- Renaming a folder only by letter case (`Site` to `site`) works.
+
+**What was checked against real data:** on the author's machine (Claude Desktop 19.28495.1, Claude Code 2.1.347) the folder-naming rule found the transcript folder for 101 of 101 conversation records, including Arabic folder names. Claude does not document these formats, so a Claude update can change them: read the dry run and keep the backup.
 
 ## After Claude Desktop updates
 

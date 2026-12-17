@@ -179,19 +179,34 @@ to_trash() { # <path> <label> — never deletes, only moves to ~/.Trash
 }
 
 cmd_remove() {
-  local name="" purge=0
+  local name="" purge=0 yes=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --purge) purge=1; shift ;;
+      --yes) yes=1; shift ;;
       -*) die "unknown option: $1" ;;
       *) name="$1"; shift ;;
     esac
   done
-  [ -n "$name" ] || die "usage: claude-profiles remove <name> [--purge]"
+  [ -n "$name" ] || die "usage: claude-profiles remove <name> [--purge [--yes]]"
   profile_exists "$name" || die "unknown profile: $name"
   local pdir app data_dir config_dir; pdir="$(profile_dir "$name")"
   app="$(meta_get "$pdir" app)"; data_dir="$(meta_get "$pdir" data_dir)"; config_dir="$(profile_config "$pdir")"
   is_running "$app" && die "'$name' is running; quit it first"
+
+  # Folders the profile adopted existed before it (or live outside our own places). Trashing them is
+  # what --purge does, so ask for a typed confirmation first, before anything is deleted.
+  if [ $purge -eq 1 ]; then
+    local adopted=""
+    [ "$data_dir" = "$DATA_ROOT/Claude-$name" ] || adopted="$adopted
+  $data_dir"
+    [ "$config_dir" = "$pdir/config" ] || adopted="$adopted
+  $config_dir"
+    if [ -n "$adopted" ]; then
+      say "These folders were adopted from an existing setup, and --purge will move them to the Trash:$adopted"
+      confirm_name "$name" "$yes" || die "cancelled; nothing was changed"
+    fi
+  fi
 
   # The app is a regenerable copy and only deleted if it still looks like one of ours.
   if [ -d "$app" ] && [ -f "$app/Contents/MacOS/$(plist_get "$app/Contents/Info.plist" CFBundleExecutable).real" ]; then
@@ -202,7 +217,7 @@ cmd_remove() {
 
   if [ $purge -eq 1 ]; then
     to_trash "$data_dir" "claude-profiles-$name-data"; to_trash "$config_dir" "claude-profiles-$name-cli-home"
-    say "moved the profile's data and CLI history to the Trash"
+    say "moved to the Trash (if they existed): $data_dir and $config_dir"
     rm -rf "$pdir"
   else
     say "kept your data: $data_dir and $config_dir"

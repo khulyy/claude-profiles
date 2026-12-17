@@ -40,7 +40,13 @@ cmd_auto() {
 cmd_move() {
   python3 -c 'import sys' >/dev/null 2>&1 ||
     die "move needs python3 (install the Xcode Command Line Tools: xcode-select --install)"
-  CLAUDE_PROFILES_HOME="$HOME_DIR" CLAUDE_PROFILES_DATA_ROOT="$DATA_ROOT" \
+  local dirs="" n pdir tab; tab="$(printf '\t')"
+  for n in $(list_profiles); do
+    pdir="$(profile_dir "$n")"
+    dirs="$dirs$(meta_get "$pdir" data_dir)$tab$(profile_config "$pdir")
+"
+  done
+  CLAUDE_PROFILES_HOME="$HOME_DIR" CLAUDE_PROFILES_DATA_ROOT="$DATA_ROOT" CLAUDE_PROFILES_DIRS="$dirs" \
     python3 "$ROOT/lib/move-project.py" "$@"
 }
 

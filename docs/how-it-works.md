@@ -43,11 +43,11 @@ It never logs link contents (they contain one-time codes), only "forwarded a lin
 
 ## 4. Moving a project
 
-Conversations are keyed by absolute folder path: `cwd` (and related fields) in each profile's `claude-code-sessions/**/local_*.json`, the transcript folder `<config>/projects/<path with every non-alphanumeric character replaced by '-'>`, and the `projects` map in `.claude.json`. `claude-profiles move` (`lib/move-project.py`, Python 3 standard library) plans every edit first, backs up the files it will touch, moves the folder, applies the edits, re-reads the result and rolls back on any mismatch. Where a profile keeps its data and config comes from its `meta` file, so adopted folders are found too.
+Conversations are keyed by absolute folder path: `cwd` (and related fields) in each profile's `claude-code-sessions/**/local_*.json`, the transcript folder `<config>/projects/<path with every non-alphanumeric character replaced by '-'>`, and the `projects` map in `.claude.json`. `claude-profiles move` (`lib/move-project.py`, Python 3 standard library) plans every edit first, backs up the files it will touch, moves the folder, applies the edits, re-reads the result and rolls back on any mismatch. Where each profile keeps its data and config is read by the shell code (`claude-profiles move` passes the folders in `CLAUDE_PROFILES_DIRS`), so adopted folders are found too and the profile files have one reader.
 
 ## Code layout
 
-The command is a thin script that loads small modules from `lib/sh/` (see [CONTRIBUTING.md](../CONTRIBUTING.md#code-layout)). Profile state is a plain `meta` file per profile; both the shell modules and `lib/move-project.py` read it, so a new key means updating both readers.
+The command is a thin script that loads small modules from `lib/sh/` (see [CONTRIBUTING.md](../CONTRIBUTING.md#code-layout)). Profile state is a plain `meta` file per profile, read only by the shell modules. `lib/move-project.py` gets the folders it needs from the shell, so a new `meta` key never has to be taught to Python.
 
 ## What can break
 

@@ -4,9 +4,14 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import io
 import re
+import shutil
+import subprocess
 import tempfile
+import time
 import unittest
+from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 loader = importlib.machinery.SourceFileLoader("cmp", os.path.join(HERE, "..", "lib", "move-project.py"))
@@ -19,6 +24,25 @@ def enc(p):
     return re.sub(r"[^A-Za-z0-9]", "-", p)
 
 
+def put(path, text, **kw):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def slurp(path, mode="r"):
+    with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as f:
+        return f.read()
+
+
+def jload(path):
+    return json.loads(slurp(path))
+
+
+def jput(path, obj, **kw):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, **kw)
+
+
 class Env(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -28,6 +52,10 @@ class Env(unittest.TestCase):
         os.environ["HOME"] = self.home
         os.environ["CLAUDE_PROFILES_HOME"] = os.path.join(self.home, "acc")
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self.old_env)))
+        real_users = cmp.cwd_users
+        cmp.cwd_users = lambda root: []            # tests that care about running programs set their own
+        self.addCleanup(setattr, cmp, "cwd_users", real_users)
+        self.real_cwd_users = real_users
         self.support = os.path.join(self.home, "Support")
         self.projects = os.path.join(self.home, ".claude", "projects")
         self.cj = os.path.join(self.home, ".claude.json")
@@ -39,16 +67,16 @@ class Env(unittest.TestCase):
         self.sibling = self.old + "-two"          # shares a prefix; must stay untouched
         for d in (self.old, self.sub, self.sibling):
             os.makedirs(d)
-        open(os.path.join(self.old, "f.txt"), "w").write("data")
+        put(os.path.join(self.old, "f.txt"), "data")
         os.makedirs(self.projects)
         for p in (self.old, self.sub, self.sibling):
             os.makedirs(os.path.join(self.projects, enc(p)))
-            open(os.path.join(self.projects, enc(p), "s.jsonl"), "w").write("{}")
+            put(os.path.join(self.projects, enc(p), "s.jsonl"), "{}")
         self.m1 = self.meta("Claude", "a", "local_1", self.old, compact=True)
         self.m2 = self.meta("Claude-Other", "b", "local_2", self.sub, compact=False)
         self.m3 = self.meta("Claude", "a", "local_3", self.sibling, compact=True)
-        json.dump({"x": 1, "projects": {self.old: {"t": 1}, self.sibling: {"t": 2}}}, open(self.cj, "w"))
-        open(self.map, "w").write("# comment\n%s\twork\n%s\tother\n" % (self.old, self.sibling))
+        jput(self.cj, {"x": 1, "projects": {self.old: {"t": 1}, self.sibling: {"t": 2}}})
+        put(self.map, "# comment\n%s\twork\n%s\tother\n" % (self.old, self.sibling))
 
     def meta(self, prof, acct, name, cwd, compact):
         d = os.path.join(self.support, prof, "claude-code-sessions", acct, "org")
@@ -66,16 +94,16 @@ class Env(unittest.TestCase):
                          "--map", self.map, "--backup-dir", self.bk, *extra])
 
     def read(self, p):
-        return open(p, encoding="utf-8").read()
+        return slurp(p)
 
     def snapshot(self):
         out = {}
         for root in (self.support, self.projects, self.old, self.home + "/WS"):
             for cur, _, files in os.walk(root):
                 for f in files:
-                    out[os.path.join(cur, f)] = open(os.path.join(cur, f), "rb").read()
+                    out[os.path.join(cur, f)] = slurp(os.path.join(cur, f), "rb")
         for f in (self.cj, self.map):
-            out[f] = open(f, "rb").read()
+            out[f] = slurp(f, "rb")
         return out
 
 
@@ -101,7 +129,7 @@ class Tests(Env):
             self.assertTrue(os.path.isdir(os.path.join(self.projects, enc(p))))
         self.assertFalse(os.path.exists(os.path.join(self.projects, enc(self.old))))
         self.assertTrue(os.path.isdir(os.path.join(self.projects, enc(self.sibling))))
-        cj = json.load(open(self.cj))
+        cj = jload(self.cj)
         self.assertEqual(set(cj["projects"]), {self.new, self.sibling})
         self.assertEqual(cj["x"], 1)
         self.assertEqual(self.read(self.map), "# comment\n%s\twork\n%s\tother\n" % (self.new, self.sibling))
@@ -161,28 +189,117 @@ class Tests(Env):
         self.assertEqual(self.run_tool("--apply", "--force"), 0)
 
 
-    def test_finds_adopted_profiles_through_their_meta_file(self):
-        # a profile that adopted folders outside the usual places (claude-profiles add --data-dir/--config-dir)
+    def test_finds_adopted_profiles_passed_in_by_the_shell(self):
+        # a profile that adopted folders outside the usual places (claude-profiles add --data-dir/--config-dir);
+        # `claude-profiles move` reads the profile files and hands the folders over in CLAUDE_PROFILES_DIRS
         data = os.path.join(self.home, "elsewhere", "data")
         cfg = os.path.join(self.home, "elsewhere", "cfg")
-        pdir = os.path.join(self.home, "acc", "profiles", "x")
-        os.makedirs(pdir)
-        with open(os.path.join(pdir, "meta"), "w") as f:
-            f.write("title=X\ndata_dir=%s\nconfig_dir=%s\n" % (data, cfg))
+        os.environ["CLAUDE_PROFILES_DIRS"] = "%s\t%s\n" % (data, cfg)
         d = os.path.join(data, "claude-code-sessions", "a", "org")
         os.makedirs(d)
         rec = os.path.join(d, "local_9.json")
-        json.dump({"cwd": self.old, "n": 1}, open(rec, "w"), ensure_ascii=False, separators=(",", ":"))
+        jput(rec, {"cwd": self.old, "n": 1}, ensure_ascii=False, separators=(",", ":"))
         os.makedirs(os.path.join(cfg, "projects", enc(self.old)))
-        json.dump({"projects": {self.old: {}}}, open(os.path.join(cfg, ".claude.json"), "w"))
+        jput(os.path.join(cfg, ".claude.json"), {"projects": {self.old: {}}})
         os.environ["CLAUDE_PROFILES_DATA_ROOT"] = self.support
         self.assertEqual(cmp.main([self.old, self.new, "--apply", "--backup-dir", self.bk]), 0)
-        self.assertEqual(json.load(open(rec))["cwd"], self.new)
+        self.assertEqual(jload(rec)["cwd"], self.new)
         self.assertTrue(os.path.isdir(os.path.join(cfg, "projects", enc(self.new))))
-        self.assertEqual(list(json.load(open(os.path.join(cfg, ".claude.json")))["projects"]), [self.new])
+        self.assertEqual(list(jload(os.path.join(cfg, ".claude.json"))["projects"]), [self.new])
         # and the default places were found as well, with no overrides given
         self.assertEqual(json.loads(self.read(self.m1))["cwd"], self.new)
         self.assertTrue(os.path.isdir(os.path.join(self.projects, enc(self.new))))
+
+    # ---- sub-folders at any depth, and what the tool cannot match ---------------------------------
+
+    def test_deep_subfolders_are_found(self):
+        deep = self.old + "/a/b/c/d/e/f"
+        os.makedirs(deep)
+        os.makedirs(os.path.join(self.projects, enc(deep)))        # CLI-only history: no Desktop record mentions it
+        self.assertEqual(self.run_tool("--apply"), 0)
+        self.assertTrue(os.path.isdir(os.path.join(self.projects, enc(self.new + "/a/b/c/d/e/f"))))
+        self.assertFalse(os.path.isdir(os.path.join(self.projects, enc(deep))))
+
+    def test_unmatched_transcript_folders_are_reported_and_left_alone(self):
+        gone = self.old + "/deleted-long-ago"                      # no such folder on disk any more
+        os.makedirs(os.path.join(self.projects, enc(gone)))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(self.run_tool("--apply"), 0)
+        self.assertIn("left untouched", out.getvalue())
+        self.assertTrue(os.path.isdir(os.path.join(self.projects, enc(gone))))
+
+    # ---- letter-case renames -----------------------------------------------------------------------
+
+    def test_rename_that_only_changes_letter_case(self):
+        new = os.path.join(os.path.dirname(self.old), "My Proj")
+        if not os.path.exists(os.path.join(os.path.dirname(self.old), "MY PROJ")):
+            self.skipTest("this volume is case-sensitive")
+        self.assertEqual(self.run_tool("--apply", new=new), 0)
+        self.assertIn("My Proj", os.listdir(os.path.dirname(self.old)))
+        self.assertNotIn("my proj", os.listdir(os.path.dirname(self.old)))
+        self.assertEqual(jload(self.m1)["cwd"], new)
+        names = os.listdir(self.projects)
+        self.assertIn(enc(new), names)
+        self.assertNotIn(enc(self.old), names)
+
+    def test_case_only_rename_can_be_undone(self):
+        new = os.path.join(os.path.dirname(self.old), "My Proj")
+        if not os.path.exists(os.path.join(os.path.dirname(self.old), "MY PROJ")):
+            self.skipTest("this volume is case-sensitive")
+        self.run_tool("--apply", new=new)
+        b = os.path.join(self.bk, sorted(os.listdir(self.bk))[0])
+        self.assertEqual(cmp.main(["--undo", b]), 0)
+        self.assertIn("my proj", os.listdir(os.path.dirname(self.old)))
+        self.assertIn(enc(self.old), os.listdir(self.projects))
+
+    # ---- programs that are using the folder --------------------------------------------------------
+
+    def test_refuses_while_claude_code_runs_in_the_folder(self):
+        cmp.cwd_users = lambda root: [("4242", "claude")]
+        before = self.snapshot()
+        self.assertEqual(self.run_tool("--apply"), 1)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(self.run_tool("--apply", "--force"), 0)
+
+    def test_other_programs_only_get_a_warning(self):
+        cmp.cwd_users = lambda root: [("4242", "zsh")]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(self.run_tool("--apply"), 0)
+        self.assertIn("may break", out.getvalue())
+
+    def test_real_lsof_sees_a_program_running_in_the_folder(self):
+        # a real process with its current folder inside the project: lsof must report it (as "sleep", so only a warning)
+        proc = subprocess.Popen(["/bin/sleep", "30"], cwd=self.old)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        time.sleep(0.5)
+        cmp.cwd_users = self.real_cwd_users
+        self.assertIn(("%d" % proc.pid, "sleep"), cmp.cwd_users(self.old))
+        self.assertEqual(self.run_tool("--apply"), 0)
+
+    # ---- paths the tool cannot predict, and other disks ---------------------------------------------
+
+    def test_emoji_paths_update_records_but_not_transcript_folders(self):
+        old = os.path.join(self.home, "WS", "proj \U0001F600")
+        os.makedirs(old)
+        rec = self.meta("Claude", "a", "local_emoji", old, compact=True)
+        os.makedirs(os.path.join(self.projects, enc(old)))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(self.run_tool("--apply", old=old, new=os.path.join(self.home, "WS", "proj-plain")), 0)
+        self.assertEqual(jload(rec)["cwd"], os.path.join(self.home, "WS", "proj-plain"))
+        self.assertTrue(os.path.isdir(os.path.join(self.projects, enc(old))))     # left where it was
+        self.assertIn("NOT renamed", out.getvalue())
+
+    def test_refuses_another_volume(self):
+        real = cmp.same_device
+        cmp.same_device = lambda a, b: False
+        self.addCleanup(setattr, cmp, "same_device", real)
+        before = self.snapshot()
+        self.assertEqual(self.run_tool("--apply"), 1)
+        self.assertEqual(before, self.snapshot())
 
 
 if __name__ == "__main__":

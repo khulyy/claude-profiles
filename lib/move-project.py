@@ -28,7 +28,8 @@ import sys
 import time
 
 SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".next", "dist", "build", ".cache"}
-ENUM_DEPTH = 3
+MAX_WALK = 50000     # sub-folders looked at when matching transcript folders
+MAX_NAME = 200       # Claude shortens longer transcript folder names in a way this tool has not verified
 
 
 class Fail(Exception):
@@ -46,6 +47,49 @@ def under(s, root):
 
 def clean(p):
     return os.path.abspath(os.path.expanduser(p)).rstrip("/") or "/"
+
+
+def same_file(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def collides(dst, src):
+    """True when dst exists and is a different thing than src (on a case-insensitive volume 'Foo' and 'foo' are the same)."""
+    return os.path.lexists(dst) and not same_file(src, dst)
+
+
+def safe_rename(src, dst):
+    """os.rename that also works when src and dst differ only by letter case."""
+    if src != dst and os.path.lexists(dst) and same_file(src, dst):
+        tmp = src + ".cp-rename-tmp"
+        os.rename(src, tmp)
+        os.rename(tmp, dst)
+    else:
+        os.rename(src, dst)
+
+
+def unsupported_name(path):
+    """Paths whose transcript-folder name this tool cannot predict: characters outside the BMP (emoji) and very long paths."""
+    return any(ord(c) > 0xFFFF for c in path) or len(enc(path)) > MAX_NAME
+
+
+def nearest_existing(path):
+    while path and not os.path.exists(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    return path
+
+
+def same_device(a, b):
+    try:
+        return os.stat(a).st_dev == os.stat(nearest_existing(b)).st_dev
+    except OSError:
+        return True
 
 
 # ---------------------------------------------------------------- rewriting values
@@ -97,57 +141,50 @@ class Plan:
         self.warnings = []
 
 
-def meta_value(meta_file, key):
-    try:
-        with open(meta_file, encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith(key + "="):
-                    return line[len(key) + 1:].rstrip("\n")
-    except OSError:
-        pass
-    return ""
-
-
-def profile_dirs(base):
-    """(data_dir, config_dir) of every profile made by claude-profiles; its meta file is the source of truth."""
+def profile_dirs():
+    """(data_dir, config_dir) of every profile. `claude-profiles move` passes them in CLAUDE_PROFILES_DIRS
+    (one "data<TAB>config" line per profile), so the shell code stays the only reader of the profile files."""
     out = []
-    for meta in sorted(glob.glob(os.path.join(base, "profiles", "*", "meta"))):
-        pdir = os.path.dirname(meta)
-        out.append((meta_value(meta, "data_dir"), meta_value(meta, "config_dir") or os.path.join(pdir, "config")))
+    for line in os.environ.get("CLAUDE_PROFILES_DIRS", "").split("\n"):
+        data, _, config = line.partition("\t")
+        if data or config:
+            out.append((data, config))
     return out
 
 
 def session_roots(support, base):
     """Every Claude Desktop data folder that may hold conversation records."""
     roots = sorted(glob.glob(os.path.join(support, "Claude*")))
-    roots += [d for d, _ in profile_dirs(base) if d and d not in roots]
+    roots += [d for d, _ in profile_dirs() if d and d not in roots]
     return roots
 
 
 def default_projects_dirs(home, base):
     dirs = [os.path.join(home, ".claude", "projects")]
-    dirs += [os.path.join(c, "projects") for _, c in profile_dirs(base)]
+    dirs += [os.path.join(c, "projects") for _, c in profile_dirs() if c]
     return [d for d in dirs if os.path.isdir(d)]
 
 
 def default_claude_json(home, base):
     files = [os.path.join(home, ".claude.json"), os.path.join(home, ".claude", ".claude.json")]
-    files += [os.path.join(c, ".claude.json") for _, c in profile_dirs(base)]
+    files += [os.path.join(c, ".claude.json") for _, c in profile_dirs() if c]
     return [f for f in files if os.path.isfile(f)]
 
 
 def enumerate_old_paths(root_on_disk, root_old, extra):
-    """Every folder path (as it is called under OLD) whose transcript folder may need renaming."""
+    """Every folder path (as it is called under OLD) whose transcript folder may need renaming.
+    Returns (paths, truncated); truncated is True when the folder has more than MAX_WALK sub-folders."""
     found = set(extra)
     found.add(root_old)
+    walked = 0
     if os.path.isdir(root_on_disk):
-        base_depth = root_on_disk.rstrip("/").count("/")
         for cur, dirs, _ in os.walk(root_on_disk):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-            if cur.count("/") - base_depth >= ENUM_DEPTH:
-                dirs[:] = []
             found.add(root_old + cur[len(root_on_disk):])
-    return found
+            walked += 1
+            if walked >= MAX_WALK:
+                return found, True
+    return found, False
 
 
 def build_plan(a):
@@ -163,6 +200,7 @@ def build_plan(a):
     plan = Plan()
     plan.old, plan.new, plan.base, plan.support = old, new, base, support
 
+    plan.case_only = False
     if a.refs_only:
         if not os.path.isdir(new):
             plan.warnings.append("--refs-only but %s does not exist (yet)" % new)
@@ -171,8 +209,11 @@ def build_plan(a):
     else:
         if not os.path.isdir(old):
             raise Fail("not a folder: %s" % old)
-        if os.path.exists(new):
+        plan.case_only = old != new and old.lower() == new.lower() and same_file(old, new)
+        if os.path.exists(new) and not plan.case_only:
             raise Fail("already exists: %s" % new)
+        if not plan.case_only and not same_device(old, new):
+            raise Fail("%s is on another disk or volume. Move the folder yourself, then run this again with --refs-only." % new)
         plan.folder_move = (old, new)
 
     pairs = [(old, new)]
@@ -249,19 +290,37 @@ def build_plan(a):
     # 4. transcript folders (~/.claude/projects/<encoded path>)
     pdirs = a.projects if a.projects else default_projects_dirs(home, base)
     root_on_disk = new if a.refs_only else old
-    cands = enumerate_old_paths(root_on_disk, old, seen)
+    cands, truncated = enumerate_old_paths(root_on_disk, old, seen)
+    if truncated:
+        plan.warnings.append("the folder has more than %d sub-folders; only the first ones were matched to transcript folders" % MAX_WALK)
     cands = {c for c in cands if under(c, old)}
+    skipped_names = unsupported_name(old) or unsupported_name(new)
+    if skipped_names:
+        plan.warnings.append("the path has emoji or is longer than %d characters; Claude names transcript folders for such paths in a way "
+                             "this tool has not verified, so they are NOT renamed (conversation records and .claude.json are still updated)" % MAX_NAME)
     taken = set()
     for pd in pdirs:
+        matched = set()
         for c in sorted(cands):
+            if skipped_names or unsupported_name(c):
+                continue
             src = os.path.join(pd, enc(c))
             dst = os.path.join(pd, enc(new + c[len(old):]))
+            matched.add(os.path.basename(src))
             if src == dst or not os.path.isdir(src):
                 continue
-            if os.path.exists(dst) or dst in taken:
+            if collides(dst, src) or dst in taken:
                 raise Fail("transcript folder already exists, would be overwritten: %s" % dst)
             taken.add(dst)
             plan.renames.append((src, dst))
+        # transcript folders that start like this project's but match no sub-folder on disk: could be a deleted
+        # sub-folder or a sibling such as "<project>-v2". The name alone cannot tell, so they are left alone.
+        prefix = enc(old)
+        left = sorted(n for n in (os.listdir(pd) if os.path.isdir(pd) else [])
+                      if (n == prefix or n.startswith(prefix + "-")) and n not in matched)
+        if left and not skipped_names:
+            plan.warnings.append("%d transcript folder(s) in %s start like this project's but match no existing sub-folder; left untouched: %s%s"
+                                 % (len(left), pd, ", ".join(left[:3]), " ..." if len(left) > 3 else ""))
     return plan
 
 
@@ -283,6 +342,29 @@ def running_profiles(support):
     return found
 
 
+def cwd_users(root):
+    """(pid, command) of every program of this user whose current folder is inside root, or None if lsof can't tell."""
+    try:
+        out = subprocess.run(["lsof", "+c", "0", "-nP", "-a", "-d", "cwd", "-Fpcn"],
+                             capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    roots = {root, os.path.realpath(root)}
+    found, pid, cmd = [], "", ""
+    for line in out.splitlines():
+        if line.startswith("p"):
+            pid, cmd = line[1:], ""
+        elif line.startswith("c"):
+            cmd = line[1:]
+        elif line.startswith("n") and pid != str(os.getpid()) and any(under(line[1:], r) for r in roots):
+            found.append((pid, cmd))
+    return found
+
+
+def is_claude(cmd):
+    return cmd.lower().startswith("claude")
+
+
 # ---------------------------------------------------------------- apply / undo / verify
 
 def apply_plan(plan, backup_root, force):
@@ -290,6 +372,11 @@ def apply_plan(plan, backup_root, force):
     busy = sorted(os.path.basename(p) for p in plan.profiles if os.path.normpath(p) in running)
     if busy and not force:
         raise Fail("Claude Desktop is running for: %s. Quit it first (or use --force)." % ", ".join(busy))
+
+    users = cwd_users(plan.old if plan.folder_move else plan.new)
+    claude_here = sorted({"%s (pid %s)" % (c, p) for p, c in (users or []) if is_claude(c)})
+    if claude_here and not force:
+        raise Fail("Claude Code is running inside this folder: %s. Quit it first (or use --force)." % ", ".join(claude_here))
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     bdir = os.path.join(backup_root, "move-" + stamp)
@@ -313,11 +400,11 @@ def apply_plan(plan, backup_root, force):
     try:
         if plan.folder_move:
             os.makedirs(os.path.dirname(plan.new), exist_ok=True)
-            shutil.move(plan.old, plan.new)
+            safe_rename(plan.old, plan.new)
             manifest["folder_moved"] = True
             save()
         for src, dst in plan.renames:
-            os.rename(src, dst)
+            safe_rename(src, dst)
             manifest["renames"].append([src, dst])
             save()
         for path, text in plan.metas + plan.claude_json + ([plan.map_file] if plan.map_file else []):
@@ -357,10 +444,10 @@ def undo(bdir):
         if os.path.exists(item["backup"]):
             shutil.copy2(item["backup"], item["path"])
     for src, dst in reversed(m["renames"]):
-        if os.path.isdir(dst) and not os.path.exists(src):
-            os.rename(dst, src)
-    if m["folder_moved"] and os.path.isdir(m["new"]) and not os.path.exists(m["old"]):
-        shutil.move(m["new"], m["old"])
+        if os.path.isdir(dst) and (not os.path.exists(src) or same_file(src, dst)):
+            safe_rename(dst, src)
+    if m["folder_moved"] and os.path.isdir(m["new"]) and (not os.path.exists(m["old"]) or same_file(m["old"], m["new"])):
+        safe_rename(m["new"], m["old"])
     return m
 
 
@@ -379,6 +466,18 @@ def describe(plan, a):
     busy = sorted(os.path.basename(x) for x in plan.profiles if os.path.normpath(x) in running_profiles(plan.support))
     if busy:
         p("  WARNING: Claude Desktop is running for: %s. Quit it before --apply." % ", ".join(busy))
+    users = cwd_users(plan.old if plan.folder_move else plan.new)
+    if users is None:
+        p("  note: could not check which programs are using the folder (lsof failed)")
+    else:
+        claude_here = sorted({"%s (pid %s)" % (c, pid) for pid, c in users if is_claude(c)})
+        others = sorted({c for _, c in users if not is_claude(c)})
+        if claude_here:
+            p("  WARNING: Claude Code is running inside the folder: %s. Quit it before --apply." % ", ".join(claude_here))
+        if others:
+            p("  note: these programs have the folder as their current folder and may break when it moves: %s" % ", ".join(others))
+    if plan.case_only:
+        p("  note: the names differ only by letter case; the folder is renamed in two steps")
 
 
 def main(argv=None):

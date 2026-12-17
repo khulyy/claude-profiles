@@ -4,7 +4,16 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Fixed
+- `move` now finds transcript folders of sub-folders at any depth (it used to stop at 3 levels) and reports the ones it cannot match instead of skipping them silently.
+- `move` stops when Claude Code is running inside the folder (it only checked Claude Desktop before) and warns about other programs.
+- `move` handles renames that only change letter case, and refuses moves across disks instead of risking a half-finished copy.
+- `move` no longer renames transcript folders for paths with emoji or over 200 characters (the naming is unverified); it says so.
+- `remove --purge` of a profile with adopted folders lists them and asks for the profile name first (`--yes` to skip).
+- Test suite no longer leaks open files.
+
 ### Changed
+- `move` gets profile folders from the shell instead of re-reading the profile files.
 - Split the 600-line main script into `lib/sh/*.sh` modules behind a thin `bin/claude-profiles`. No behavior change.
 - Map and meta-file rewrites go through single helpers (`map_drop`, `meta_set`).
 

@@ -69,4 +69,13 @@ need_source_app() {
     die "Claude Desktop not found at $SOURCE_APP (set CLAUDE_PROFILES_SOURCE_APP to override)"
 }
 
+confirm_name() { # <name> <yes-flag>: unless --yes, make the user type the profile name
+  [ "$2" -eq 1 ] && return 0
+  [ -t 0 ] || die "this needs a typed confirmation, but there is no terminal; pass --yes to confirm"
+  local answer
+  printf 'Type the profile name (%s) to continue: ' "$1" >&2
+  read -r answer
+  [ "$answer" = "$1" ]
+}
+
 resolve_dir() { ( cd "$1" 2>/dev/null && pwd -P ); }

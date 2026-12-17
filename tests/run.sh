@@ -81,8 +81,10 @@ check "adopt: default's data folder is refused"   bash -c "! '$CP' add dd --data
 "$CP" update adopted >/dev/null
 check "adopt: update keeps the config dir"        grep -q "CLAUDE_CONFIG_DIR=$T/old-cfg" "$APP_A/Contents/MacOS/Claude"
 check "adopt: doctor is clean"                    "$CP" doctor
-"$CP" remove adopted --purge >/dev/null
-check "adopt: purge trashes the adopted folders"  test ! -d "$T/old-cfg"
+check "adopt: --purge asks first (no terminal, no --yes: refused)"  bash -c "! '$CP' remove adopted --purge </dev/null"
+check "adopt: the refused purge removed nothing"  test -d "$T/old-cfg" -a -d "$HOME/Applications/Claude Adopted.app"
+"$CP" remove adopted --purge --yes >/dev/null
+check "adopt: purge --yes trashes the adopted folders"  test ! -d "$T/old-cfg"
 
 # move a project folder (map entry follows; conversations are covered by tests/test_move.py)
 mkdir -p "$T/mv/old/sub"

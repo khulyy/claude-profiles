@@ -42,7 +42,7 @@ Desktop profiles
   list                                 profiles, versions, running state
   open <name|default>                  open a profile's Claude Desktop
   update [name ...|--all]              rebuild profiles from the installed Claude.app
-  remove <name> [--purge]              remove the app (data kept unless --purge)
+  remove <name> [--purge [--yes]]      remove the app (data kept unless --purge)
 
 Terminal (Claude Code)
   run <name|default> [args...]         run 'claude' as that profile
