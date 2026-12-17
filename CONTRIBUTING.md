@@ -1,0 +1,44 @@
+# Contributing
+
+Thanks for helping. This is a small project; keep changes small and focused.
+
+## Ground rules
+
+- macOS only, zsh integration only (for now).
+- `bin/claude-profiles` must keep working on the stock bash 3.2 that ships with macOS: no associative arrays, no `${var,,}`, no `mapfile`.
+- Never delete user data. Anything destructive goes to the Trash, never `rm`.
+- Never log secrets. The link router must not write `claude://` URLs anywhere (they carry one-time sign-in codes).
+- Do not add Anthropic software, icons or other assets to this repository. Profiles are always built locally from the user's own installation.
+- Code, comments, docs and commit messages are in English.
+
+## Development
+
+```bash
+git clone https://github.com/khulyy/claude-profiles.git
+cd claude-profiles
+tests/run.sh        # sandboxed end-to-end test, needs Claude Desktop installed
+```
+
+The test suite runs in a throwaway `HOME` and never touches real profiles or the `claude://` handler. Please keep it that way, and add a check for every behavior you add or fix.
+
+Useful checks before opening a PR:
+
+```bash
+bash -n bin/claude-profiles install.sh tests/run.sh
+zsh -n lib/shell.zsh
+shellcheck bin/claude-profiles install.sh tests/run.sh   # if installed
+```
+
+## Pull requests
+
+- One topic per PR, with a short description of what changed and why.
+- Update `README.md` and `CHANGELOG.md` when behavior changes.
+- Say which macOS and Claude Desktop versions you tested on.
+
+## Reporting bugs
+
+Open an issue and include the output of `claude-profiles doctor`, your macOS version and your Claude Desktop version. Remove anything private first.
+
+## License
+
+By contributing you agree that your contributions are licensed under the MIT License.

@@ -1,0 +1,113 @@
+# claude-profiles
+
+Run several Claude accounts **side by side** on one Mac. No more signing out and back in.
+
+Each profile is its own copy of Claude Desktop with its own login, its own data and its own Dock icon (tinted so you can tell them apart). The terminal side (Claude Code) follows along: a folder can be tied to a profile, and `claude` picks the right account by itself.
+
+> Unofficial community tool. Not affiliated with, endorsed by, or supported by Anthropic. "Claude" is a trademark of Anthropic. This project distributes **no** Anthropic software: it builds local copies from the Claude Desktop you installed yourself. Use it for accounts you own (work, personal, a client's); it does not and cannot get around any usage limit.
+
+## What you get
+
+- **Several Claude Desktop windows at once**, each signed in to a different account.
+- **Tinted icons** (`--color blue`) so the Dock stays readable.
+- **Folder → account mapping** for the terminal. Work in `~/work/acme` and `claude` uses the "acme" account; no flags, no env vars.
+- **A link router** so the sign-in redirect (`claude://…`) lands in the window you were using, not a random one.
+- **`doctor`** to check versions, signatures and wiring, and **`update`** to rebuild profiles after Claude Desktop updates.
+
+macOS only (Apple Silicon and Intel). Needs Claude Desktop in `/Applications`.
+
+## Install
+
+```bash
+git clone https://github.com/khulyy/claude-profiles.git
+cd claude-profiles
+./install.sh
+```
+
+This links `claude-profiles` into `~/.local/bin` and adds one block to your `~/.zshrc`. Open a new terminal afterwards. `./install.sh --uninstall` reverses it; your profiles are never touched by the installer.
+
+The link router and icon tinting need the Xcode Command Line Tools (`xcode-select --install`).
+
+## Quick start
+
+```bash
+claude-profiles add work --color blue        # creates "Claude Work.app" in ~/Applications
+claude-profiles add personal --color green
+claude-profiles router install               # sign-in links go to the right window (recommended)
+claude-profiles open work                    # sign in once; it remembers
+```
+
+For the terminal:
+
+```bash
+claude-profiles map ~/work work
+claude-profiles map ~/play personal
+cd ~/work/acme && claude                     # runs as "work"  → prints [claude profile: work]
+claude-work                                  # or call a profile explicitly
+claude-profiles which                        # who owns this folder?
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `add <name> [--title T] [--color C]` | Create a profile. Colors: red yellow green teal blue purple pink gray, or hue degrees. |
+| `list` | Profiles, versions, running state. |
+| `open <name\|default>` | Open that profile's Claude Desktop. |
+| `update [name…\|--all]` | Rebuild from the current Claude.app (keeps login and data). Quit the profile first. |
+| `remove <name> [--purge]` | Remove the app. Data is kept unless `--purge`, which moves it to the Trash. |
+| `run <name\|default> [args]` | Run the `claude` CLI as a profile. |
+| `auto [args]` | Run `claude` as the profile mapped to the current folder (what the `claude` shell function calls). |
+| `map <folder> <name>` / `unmap <folder>` / `which [folder]` | Folder ↔ profile mapping. The longest matching folder wins. |
+| `isolate [folder]` | Experimental. Turns off account-wide connectors for one project and creates its own `.mcp.json`. |
+| `router install\|uninstall\|status` | The `claude://` link router. |
+| `doctor` | Checks everything, tells you what to run to fix it. |
+
+`default` is your original Claude Desktop and `~/.claude`; it is never modified.
+
+Shell: `claude` (auto-picks by folder), `claude-<name>` (one per profile), `claude-as <name>`. Set `CLAUDE_PROFILES_NO_WRAP=1` before the integration loads if you'd rather keep your own `claude`.
+
+Environment: `CLAUDE_BIN` (path to the CLI), `CLAUDE_PROFILES_HOME` (default `~/.claude-profiles`), `CLAUDE_PROFILES_KEEP_API_KEY=1` (by default `ANTHROPIC_API_KEY` is removed so an exported key can't silently override the account login).
+
+## After Claude Desktop updates
+
+Profile apps are copies, so they don't update themselves. After Claude updates:
+
+```bash
+claude-profiles doctor          # shows which profiles are outdated
+claude-profiles update --all    # quit the profile windows first
+```
+
+## Limitations (please read)
+
+- **Copies, not forks.** Each profile is a ~700 MB clone of Claude.app (APFS clones, so the real extra disk use is small until files diverge). They need `update` after each Claude release.
+- **Ad-hoc re-signing.** Changing the bundle invalidates Anthropic's signature, so profile apps are signed ad hoc on your machine. They run fine, but they are not notarized and macOS may show first-launch prompts (Keychain access, "Claude wants to access…"). Expect to approve them once per profile.
+- **Relies on Claude Desktop internals** (`--user-data-dir`, `CLAUDE_CONFIG_DIR`, the bundle layout, the `claude://` scheme). A future Claude release can break it. `doctor` is there to tell you quickly.
+- **The link router has been exercised in dry-run only** by the test suite; real sign-in forwarding depends on how macOS delivers URLs on your version. If sign-in opens the wrong window, run `claude-profiles router status` and open an issue.
+- **Conversation history isn't shared** between profiles; that is how separate accounts work. Moving sessions between accounts is out of scope.
+- **`isolate` is experimental.** It relies on a settings key (`disableClaudeAiConnectors`) that may change or be ignored in some surfaces.
+- macOS only. The shell integration is zsh.
+
+## Uninstall everything
+
+```bash
+claude-profiles remove work          # for each profile (add --purge to trash its data too)
+claude-profiles router uninstall
+./install.sh --uninstall
+```
+
+## Tests
+
+`tests/run.sh` runs the whole flow in a throwaway `HOME` (real profile builds, signing, map, run, update, remove). It never touches your real profiles or the `claude://` handler.
+
+## How it works
+
+See [docs/how-it-works.md](docs/how-it-works.md).
+
+## License
+
+MIT. Copyright (c) 2026 Khuly. See [LICENSE](LICENSE).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).

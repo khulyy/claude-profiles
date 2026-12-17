@@ -1,0 +1,75 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Sandboxed end-to-end test. Uses a throwaway HOME, never touches your real
+# profiles, apps, login items or the claude:// handler. Needs Claude.app installed.
+#   tests/run.sh
+set -u
+
+ROOT="$(cd -P "$(dirname "$0")/.." && pwd)"
+CP="$ROOT/bin/claude-profiles"
+SRC="${CLAUDE_PROFILES_SOURCE_APP:-/Applications/Claude.app}"
+[ -d "$SRC" ] || { echo "skip: $SRC not found"; exit 0; }
+
+T="$(mktemp -d /tmp/claude-profiles-test.XXXXXX)"
+trap 'rm -rf "$T"' EXIT
+export HOME="$T/home"; mkdir -p "$HOME" "$T/bin" "$T/proj/a/sub" "$T/proj/b"
+export CLAUDE_PROFILES_SOURCE_APP="$SRC"
+printf '#!/bin/sh\necho "CFG=${CLAUDE_CONFIG_DIR:-unset} KEY=${ANTHROPIC_API_KEY:-unset} ARGS=$*"\n' > "$T/bin/claude"
+chmod +x "$T/bin/claude"
+export PATH="$T/bin:$PATH" ANTHROPIC_API_KEY=secret
+
+pass=0; fail=0
+check() { # <description> <command...>
+  local d="$1"; shift
+  if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); printf 'ok    %s\n' "$d"
+  else fail=$((fail + 1)); printf 'FAIL  %s\n' "$d"; fi
+}
+has() { grep -q -- "$1" <<<"$2"; }
+
+APP_W="$HOME/Applications/Claude Work.app"
+
+"$CP" add work --color blue >/dev/null
+check "add creates the app"            test -d "$APP_W"
+check "launcher replaces executable"   test -f "$APP_W/Contents/MacOS/Claude.real"
+check "launcher sets the config dir"   grep -q "CLAUDE_CONFIG_DIR=" "$APP_W/Contents/MacOS/Claude"
+check "own bundle id"                  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_W/Contents/Info.plist")" = "com.anthropic.claudefordesktop.work"
+check "signature is valid"             codesign --verify --deep "$APP_W"
+check "doesn't claim claude://"        bash -c "! /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' '$APP_W/Contents/Info.plist' | grep -qw claude"
+check "source app untouched"           test -f "$SRC/Contents/MacOS/Claude"
+check "duplicate name is refused"      bash -c "! '$CP' add work"
+check "reserved name is refused"       bash -c "! '$CP' add default"
+check "bad name is refused"            bash -c "! '$CP' add 'Bad Name'"
+check "list shows the profile"         bash -c "'$CP' list | grep -q '^work'"
+
+"$CP" map "$T/proj" work >/dev/null
+check "map: inherited by subfolders"   test "$("$CP" which "$T/proj/a/sub")" = "work"
+"$CP" add personal >/dev/null
+"$CP" map "$T/proj/a" personal >/dev/null
+check "map: longest prefix wins"       test "$("$CP" which "$T/proj/a/sub")" = "personal"
+check "map: sibling keeps parent"      test "$("$CP" which "$T/proj/b")" = "work"
+check "unmapped folder is default"     test "$("$CP" which "$T")" = "default"
+
+out="$(cd "$T/proj/b" && "$CP" auto hello 2>/dev/null)"
+check "auto: sets CLAUDE_CONFIG_DIR"   has "profiles/work/config" "$out"
+check "auto: drops ANTHROPIC_API_KEY"  has "KEY=unset" "$out"
+out="$("$CP" run default x)"
+check "run default: no config dir"     has "CFG=unset" "$out"
+
+"$CP" isolate "$T/proj/b" >/dev/null
+check "isolate writes settings"        grep -q disableClaudeAiConnectors "$T/proj/b/.claude/settings.local.json"
+check "isolate writes .mcp.json"       test -f "$T/proj/b/.mcp.json"
+
+"$CP" update work >/dev/null
+check "update keeps the app valid"     codesign --verify --deep "$APP_W"
+check "doctor is clean"                "$CP" doctor
+
+"$CP" remove personal >/dev/null
+check "remove deletes the app"         test ! -d "$HOME/Applications/Claude Personal.app"
+check "remove keeps the data"          test -d "$HOME/.claude-profiles/profiles/personal/config"
+check "remove drops its map entries"   bash -c "! grep -q personal '$HOME/.claude-profiles/map.tsv'"
+"$CP" remove work --purge >/dev/null
+check "purge moves CLI home to Trash"  bash -c "ls '$HOME/.Trash' | grep -q claude-profiles-work-cli-home"
+
+echo
+echo "$pass passed, $fail failed"
+[ $fail -eq 0 ]
