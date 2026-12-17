@@ -6,8 +6,8 @@
 # ---- adopting existing folders (add --data-dir / --config-dir) ---------------
 adopt_path() { # <path> <option> -> absolute path, or an error
   local p="$1" opt="$2"
+  # shellcheck disable=SC2088  # matching a literal "~" on purpose; we expand it ourselves
   case "$p" in
-    # shellcheck disable=SC2088  # matching a literal "~" on purpose; we expand it ourselves
     "~"|"~/"*) p="$HOME${p#\~}" ;;
   esac
   case "$p" in
