@@ -355,7 +355,8 @@ exec_claude() { # <profile> args...
   if [ "$name" = default ]; then
     unset CLAUDE_CONFIG_DIR
   else
-    export CLAUDE_CONFIG_DIR="$(profile_dir "$name")/config"
+    CLAUDE_CONFIG_DIR="$(profile_dir "$name")/config"
+    export CLAUDE_CONFIG_DIR
   fi
   [ -n "${CLAUDE_PROFILES_KEEP_API_KEY:-}" ] || unset ANTHROPIC_API_KEY
   exec "$bin" "$@"
