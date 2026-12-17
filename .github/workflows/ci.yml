@@ -4,24 +4,16 @@ on:
     branches: [main]
   pull_request:
 
+# Fast static checks on Linux runners (always available). The macOS-only checks
+# live in macos.yml, because GitHub's macOS runners can queue for a long time.
 jobs:
-  check:
-    runs-on: macos-latest
+  lint:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Syntax
         run: |
           bash -n bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh
-          zsh -n lib/shell.zsh
+          python3 -m py_compile lib/move-project.py tests/test_move.py
       - name: ShellCheck
-        run: |
-          brew install shellcheck
-          shellcheck -x -S warning bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh
-      - name: Build Swift tools
-        run: |
-          swiftc -O -o /tmp/router lib/router/main.swift -framework AppKit
-          swiftc -O -o /tmp/tint lib/tint-icon.swift
-      - name: Move tests (made-up conversations, no Claude needed)
-        run: python3 tests/test_move.py
-      - name: Tests (skipped when Claude Desktop is not installed)
-        run: tests/run.sh
+        run: shellcheck -x -S warning bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh

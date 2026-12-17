@@ -1,0 +1,22 @@
+name: macOS
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: zsh syntax
+        run: zsh -n lib/shell.zsh
+      - name: Build Swift tools
+        run: |
+          swiftc -O -o /tmp/router lib/router/main.swift -framework AppKit
+          swiftc -O -o /tmp/tint lib/tint-icon.swift
+      - name: Move tests (made-up conversations, no Claude needed)
+        run: python3 tests/test_move.py
+      - name: End-to-end tests (skipped when Claude Desktop is not installed)
+        run: tests/run.sh

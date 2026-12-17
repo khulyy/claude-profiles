@@ -1,6 +1,7 @@
 # claude-profiles
 
 [![CI](https://github.com/khulyy/claude-profiles/actions/workflows/ci.yml/badge.svg)](https://github.com/khulyy/claude-profiles/actions/workflows/ci.yml)
+[![macOS](https://github.com/khulyy/claude-profiles/actions/workflows/macos.yml/badge.svg)](https://github.com/khulyy/claude-profiles/actions/workflows/macos.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](#install)
 
