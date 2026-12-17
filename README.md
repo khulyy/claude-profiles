@@ -1,5 +1,9 @@
 # claude-profiles
 
+[![CI](https://github.com/khulyy/claude-profiles/actions/workflows/ci.yml/badge.svg)](https://github.com/khulyy/claude-profiles/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](#install)
+
 Run several Claude accounts **side by side** on one Mac. No more signing out and back in.
 
 Each profile is its own copy of Claude Desktop with its own login, its own data and its own Dock icon (tinted so you can tell them apart). The terminal side (Claude Code) follows along: a folder can be tied to a profile, and `claude` picks the right account by itself.
@@ -14,7 +18,7 @@ Each profile is its own copy of Claude Desktop with its own login, its own data 
 - **A link router** so the sign-in redirect (`claude://…`) lands in the window you were using, not a random one.
 - **`doctor`** to check versions, signatures and wiring, and **`update`** to rebuild profiles after Claude Desktop updates.
 
-macOS only (Apple Silicon and Intel). Needs Claude Desktop in `/Applications`.
+macOS only. Needs Claude Desktop in `/Applications`. Tested on macOS 26 (Apple Silicon) with Claude Desktop 19.28495.1; Intel and older macOS versions are untested.
 
 ## Install
 
@@ -77,6 +81,19 @@ Profile apps are copies, so they don't update themselves. After Claude updates:
 claude-profiles doctor          # shows which profiles are outdated
 claude-profiles update --all    # quit the profile windows first
 ```
+
+## Alternatives
+
+Other people have solved the same problem. These are worth a look, and they may suit you better. Summaries are from each project's README as of 2026-12-17; check them for current details.
+
+| Project | Approach | Notes |
+|---|---|---|
+| [claude-multi-desktop](https://github.com/jackson-cmd/claude-multi-desktop) | Launchers around the original Claude.app (`--user-data-dir`), no copy, no re-signing | MIT. Shares one `~/.claude` across accounts; adds a menu bar usage item. |
+| [claude-multiprofile](https://github.com/jmdarre-v/claude-multiprofile) | AppleScript launchers; tinted APFS clones for colored profiles | MIT. npm install. Also covers Claude Code profiles (`CLAUDE_CONFIG_DIR`). |
+| [claude-fix](https://github.com/sarhej/claude-fix) | AppleScript launchers, original app untouched | MIT. Optional `claude://` callback router. Homebrew install. |
+| [Duplex](https://github.com/bnimit/duplex) | SwiftUI app that clones and re-signs Electron apps | Source-available, paid beyond the first instance. |
+
+What this project does differently: separate Claude Code history per profile, the folder-to-profile mapping (`claude-profiles map`), a built-in `doctor`, and a link router in the same tool. The trade-off is that each profile is a re-signed copy of the app that needs `update` after Claude updates, which launcher-only tools avoid.
 
 ## Limitations (please read)
 
