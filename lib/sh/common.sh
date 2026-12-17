@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # claude-profiles: configuration and small shared helpers
 # Sourced by bin/claude-profiles; not meant to be run on its own.
+# shellcheck disable=SC2034  # the settings below are used by the other modules
 
 # Error handling: die() ends the whole script. Inside $( ) or ( ) it only ends that
 # subshell, so callers there add `|| exit 1`.
