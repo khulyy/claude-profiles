@@ -11,6 +11,23 @@ Thanks for helping. This is a small project; keep changes small and focused.
 - Do not add Anthropic software, icons or other assets to this repository. Profiles are always built locally from the user's own installation.
 - Code, comments, docs and commit messages are in English.
 
+## Code layout
+
+```
+bin/claude-profiles   thin entry point: finds the repo, loads the modules, dispatches commands
+lib/sh/common.sh      configuration, die/warn/say, small helpers (meta files, plist, paths)
+lib/sh/appbuild.sh    building a profile app: icon tint, patching, APFS clone, re-sign
+lib/sh/profiles.sh    add, update, list, open, remove
+lib/sh/map.sh         folder -> profile mapping
+lib/sh/run.sh         run/auto (Claude Code under a profile), move, isolate
+lib/sh/router.sh      the claude:// link router (install, uninstall, status)
+lib/sh/doctor.sh      health checks
+lib/move-project.py   `move` (Python 3, standard library only)
+lib/router/, lib/tint-icon.swift   the two small Swift tools
+```
+
+New commands go in the module that fits, plus one line in `bin/claude-profiles` (usage text and dispatch).
+
 ## Development
 
 ```bash
@@ -25,9 +42,10 @@ The test suite runs in a throwaway `HOME` and never touches real profiles or the
 Useful checks before opening a PR:
 
 ```bash
-bash -n bin/claude-profiles install.sh tests/run.sh
+bash -n bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh
 zsh -n lib/shell.zsh
-shellcheck bin/claude-profiles install.sh tests/run.sh   # if installed
+shellcheck -x bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh   # if installed
+python3 tests/test_move.py
 ```
 
 ## Pull requests

@@ -11,12 +11,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Syntax
         run: |
-          bash -n bin/claude-profiles install.sh tests/run.sh
+          bash -n bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh
           zsh -n lib/shell.zsh
       - name: ShellCheck
         run: |
           brew install shellcheck
-          shellcheck -S warning bin/claude-profiles install.sh tests/run.sh
+          shellcheck -x -S warning bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh
       - name: Build Swift tools
         run: |
           swiftc -O -o /tmp/router lib/router/main.swift -framework AppKit

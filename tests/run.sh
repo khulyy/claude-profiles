@@ -60,6 +60,7 @@ check "isolate writes settings"        grep -q disableClaudeAiConnectors "$T/pro
 check "isolate writes .mcp.json"       test -f "$T/proj/b/.mcp.json"
 
 "$CP" update work >/dev/null
+check "update keeps one source_version" test "$(grep -c '^source_version=' "$HOME/.claude-profiles/profiles/work/meta")" = 1
 check "update keeps the app valid"     codesign --verify --deep "$APP_W"
 check "doctor is clean"                "$CP" doctor
 

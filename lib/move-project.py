@@ -249,7 +249,7 @@ def build_plan(a):
     # 4. transcript folders (~/.claude/projects/<encoded path>)
     pdirs = a.projects if a.projects else default_projects_dirs(home, base)
     root_on_disk = new if a.refs_only else old
-    cands = enumerate_old_paths(root_on_disk, old if not a.refs_only else old, seen)
+    cands = enumerate_old_paths(root_on_disk, old, seen)
     cands = {c for c in cands if under(c, old)}
     taken = set()
     for pd in pdirs:
