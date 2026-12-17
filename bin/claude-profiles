@@ -51,6 +51,11 @@ title_from_name() {
 profile_dir()    { printf '%s/profiles/%s' "$HOME_DIR" "$1"; }
 profile_exists() { [ -f "$(profile_dir "$1")/meta" ]; }
 meta_get()       { sed -n "s/^$2=//p" "$1/meta" 2>/dev/null | head -1; }
+profile_config() { # <profile dir> -> the Claude Code config dir (own folder unless the profile adopted another)
+  local c; c="$(meta_get "$1" config_dir)"
+  [ -n "$c" ] || c="$1/config"
+  printf '%s' "$c"
+}
 
 list_profiles() {
   local d
@@ -152,11 +157,58 @@ clone_app() { # src dst  (APFS clone when possible: instant and nearly free)
   cp -R "$1" "$2"
 }
 
+# ---- adopting existing folders (add --data-dir / --config-dir) ---------------
+adopt_path() { # <path> <option> -> absolute path, or an error
+  local p="$1" opt="$2"
+  case "$p" in
+    "~"|"~/"*) p="$HOME${p#\~}" ;;
+  esac
+  case "$p" in
+    /*) ;;
+    *) die "$opt needs an absolute path (got '$1')" ;;
+  esac
+  case "$p" in
+    *'
+'*|*=*) die "$opt: the path can't contain a newline or '='" ;;
+  esac
+  while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+  printf '%s' "$p"
+}
+
+used_by_other() { # <meta key> <value> -> prints the profile that already uses it
+  local n
+  for n in $(list_profiles); do
+    if [ "$(meta_get "$(profile_dir "$n")" "$1")" = "$2" ] ||
+       { [ "$1" = config_dir ] && [ -z "$(meta_get "$(profile_dir "$n")" config_dir)" ] &&
+         [ "$(profile_dir "$n")/config" = "$2" ]; }; then
+      printf '%s' "$n"; return 0
+    fi
+  done
+  return 1
+}
+
+adopted_data_check() { # <data dir>
+  local who
+  [ "$1" != "$DATA_ROOT/Claude" ] || die "--data-dir is the data folder of the default Claude; use 'default' for that"
+  if who="$(used_by_other data_dir "$1")"; then die "--data-dir is already used by profile '$who'"; fi
+  [ ! -e "$1" ] || [ -d "$1" ] || die "--data-dir exists and is not a folder: $1"
+  [ ! -d "$1" ] || say "Adopting the existing data folder: $1"
+}
+
+adopted_config_check() { # <config dir>
+  local who
+  if who="$(used_by_other config_dir "$1")"; then die "--config-dir is already used by profile '$who'"; fi
+  [ ! -e "$1" ] || [ -d "$1" ] || die "--config-dir exists and is not a folder: $1"
+  [ ! -d "$1" ] || say "Adopting the existing Claude Code folder: $1"
+}
+
 # ---- add --------------------------------------------------------------------
 cmd_add() {
-  local name="" title="" color=""
+  local name="" title="" color="" data_opt="" config_opt=""
   while [ $# -gt 0 ]; do
     case "$1" in
+      --data-dir) [ $# -ge 2 ] || die "--data-dir needs a value"; data_opt="$2"; shift 2 ;;
+      --config-dir) [ $# -ge 2 ] || die "--config-dir needs a value"; config_opt="$2"; shift 2 ;;
       --title) [ $# -ge 2 ] || die "--title needs a value"; title="$2"; shift 2 ;;
       --color) [ $# -ge 2 ] || die "--color needs a value"; color="$2"; shift 2 ;;
       -h|--help) add_usage; return 0 ;;
@@ -180,12 +232,16 @@ cmd_add() {
   local pdir; pdir="$(profile_dir "$name")"
   local config_dir="$pdir/config"
   local data_dir="$DATA_ROOT/Claude-$name"
+  local adopted_cfg=0
+  if [ -n "$data_opt" ]; then data_dir="$(adopt_path "$data_opt" "--data-dir")" || exit 1; adopted_data_check "$data_dir" || exit 1; fi
+  if [ -n "$config_opt" ]; then config_dir="$(adopt_path "$config_opt" "--config-dir")" || exit 1; adopted_cfg=1; adopted_config_check "$config_dir" || exit 1; fi
 
   say "Creating profile '$name' ..."
-  mkdir -p "$APPS_DIR" "$config_dir"
+  mkdir -p "$APPS_DIR" "$pdir"
+  [ -d "$config_dir" ] || mkdir -p "$config_dir"
   clone_app "$SOURCE_APP" "$app" || { rm -rf "$app"; die "could not copy $SOURCE_APP"; }
   ( patch_app "$app" "$bundle_id" "$title" "$data_dir" "$config_dir" "$color" ) || {
-    rm -rf "$app"; rmdir "$config_dir" "$pdir" 2>/dev/null; exit 1; }
+    rm -rf "$app"; [ $adopted_cfg -eq 1 ] || rmdir "$config_dir" 2>/dev/null; rmdir "$pdir" 2>/dev/null; exit 1; }
 
   {
     printf 'title=%s\n' "$title"
@@ -193,6 +249,7 @@ cmd_add() {
     printf 'app=%s\n' "$app"
     printf 'bundle_id=%s\n' "$bundle_id"
     printf 'data_dir=%s\n' "$data_dir"
+    printf 'config_dir=%s\n' "$config_dir"
     printf 'source_version=%s\n' "$(app_version "$SOURCE_APP")"
   } > "$pdir/meta"
 
@@ -207,11 +264,16 @@ cmd_add() {
 add_usage() {
   cat <<'EOF'
 usage: claude-profiles add <name> [--title "Display Name"] [--color <color>]
+                           [--data-dir <folder>] [--config-dir <folder>]
 
   <name>     lowercase letters, digits, dashes (e.g. work, client-a)
   --title    shown in the Dock and the app name (default: derived from <name>)
   --color    tint the icon so you can tell windows apart:
              red yellow green teal blue purple pink gray, or hue degrees
+  --data-dir    use an existing Claude Desktop data folder instead of creating
+                "Claude-<name>" (to adopt a setup you already have; absolute path)
+  --config-dir  use an existing Claude Code folder (CLAUDE_CONFIG_DIR) instead of
+                ~/.claude-profiles/profiles/<name>/config
 EOF
 }
 
@@ -225,7 +287,7 @@ update_one() {
   is_running "$app" && { warn "'$name' is running; quit it first (skipped)"; return 1; }
   say "Updating '$name' ..."
   clone_app "$SOURCE_APP" "$app" || die "could not copy $SOURCE_APP"
-  ( patch_app "$app" "$bundle_id" "$title" "$data_dir" "$pdir/config" "$color" ) ||
+  ( patch_app "$app" "$bundle_id" "$title" "$data_dir" "$(profile_config "$pdir")" "$color" ) ||
     die "patching failed for '$name'"
   local tmp; tmp="$(mktemp)"
   sed "s/^source_version=.*/source_version=$(app_version "$SOURCE_APP")/" "$pdir/meta" > "$tmp" && mv "$tmp" "$pdir/meta"
@@ -281,8 +343,8 @@ cmd_remove() {
   done
   [ -n "$name" ] || die "usage: claude-profiles remove <name> [--purge]"
   profile_exists "$name" || die "unknown profile: $name"
-  local pdir app data_dir; pdir="$(profile_dir "$name")"
-  app="$(meta_get "$pdir" app)"; data_dir="$(meta_get "$pdir" data_dir)"
+  local pdir app data_dir config_dir; pdir="$(profile_dir "$name")"
+  app="$(meta_get "$pdir" app)"; data_dir="$(meta_get "$pdir" data_dir)"; config_dir="$(profile_config "$pdir")"
   is_running "$app" && die "'$name' is running; quit it first"
 
   # The app is a regenerable copy and only deleted if it still looks like one of ours.
@@ -293,11 +355,11 @@ cmd_remove() {
   fi
 
   if [ $purge -eq 1 ]; then
-    to_trash "$data_dir" "claude-profiles-$name-data"; to_trash "$pdir/config" "claude-profiles-$name-cli-home"
+    to_trash "$data_dir" "claude-profiles-$name-data"; to_trash "$config_dir" "claude-profiles-$name-cli-home"
     say "moved the profile's data and CLI history to the Trash"
     rm -rf "$pdir"
   else
-    say "kept your data: $data_dir and $pdir/config"
+    say "kept your data: $data_dir and $config_dir"
     say "(re-add the same name later to get it back, or use --purge to trash it)"
     rm -f "$pdir/meta"
   fi
@@ -355,7 +417,7 @@ exec_claude() { # <profile> args...
   if [ "$name" = default ]; then
     unset CLAUDE_CONFIG_DIR
   else
-    CLAUDE_CONFIG_DIR="$(profile_dir "$name")/config"
+    CLAUDE_CONFIG_DIR="$(profile_config "$(profile_dir "$name")")"
     export CLAUDE_CONFIG_DIR
   fi
   [ -n "${CLAUDE_PROFILES_KEEP_API_KEY:-}" ] || unset ANTHROPIC_API_KEY
@@ -378,6 +440,14 @@ cmd_auto() {
   fi
   [ -z "$p" ] || printf '[claude profile: %s]\n' "$p" >&2
   exec_claude "${p:-default}" "$@"
+}
+
+# ---- move a project folder and keep its conversations -----------------------
+cmd_move() {
+  python3 -c 'import sys' >/dev/null 2>&1 ||
+    die "move needs python3 (install the Xcode Command Line Tools: xcode-select --install)"
+  CLAUDE_PROFILES_HOME="$HOME_DIR" CLAUDE_PROFILES_DATA_ROOT="$DATA_ROOT" \
+    python3 "$ROOT/lib/move-project.py" "$@"
 }
 
 # ---- per-project isolation (experimental) -----------------------------------
@@ -527,6 +597,7 @@ claude-profiles $VERSION — several Claude accounts side by side (macOS)
 
 Desktop profiles
   add <name> [--title T] [--color C]   create a profile (own app, login and data)
+      [--data-dir D] [--config-dir D]  ...or adopt existing folders
   list                                 profiles, versions, running state
   open <name|default>                  open a profile's Claude Desktop
   update [name ...|--all]              rebuild profiles from the installed Claude.app
@@ -538,6 +609,8 @@ Terminal (Claude Code)
   map <folder> <name|default>          every project under <folder> uses <name>
   unmap <folder>
   which [folder]                       which profile owns the folder
+  move <old> <new> [--apply]           move a project folder and keep its conversations attached
+                                       (dry run unless --apply; see: claude-profiles move --help)
   isolate [folder]                     (experimental) keep account-wide connectors out of a project
 
 Maintenance
@@ -563,6 +636,7 @@ case "$cmd" in
   unmap) cmd_unmap "$@" ;;
   which) cmd_which "$@" ;;
   isolate) cmd_isolate "$@" ;;
+  move) cmd_move "$@" ;;
   router) cmd_router "$@" ;;
   doctor) cmd_doctor ;;
   version|--version|-v) say "claude-profiles $VERSION" ;;

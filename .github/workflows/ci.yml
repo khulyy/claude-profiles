@@ -21,5 +21,7 @@ jobs:
         run: |
           swiftc -O -o /tmp/router lib/router/main.swift -framework AppKit
           swiftc -O -o /tmp/tint lib/tint-icon.swift
+      - name: Move tests (made-up conversations, no Claude needed)
+        run: python3 tests/test_move.py
       - name: Tests (skipped when Claude Desktop is not installed)
         run: tests/run.sh

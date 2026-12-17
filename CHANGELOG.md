@@ -4,6 +4,10 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+- `move <old> <new>`: move a project folder and keep its Claude conversations attached (dry run by default, backup, check, rollback, `--undo`).
+- `add --data-dir` and `add --config-dir` to adopt existing Claude Desktop and Claude Code folders. Profiles now record `config_dir` in their `meta` file; older profiles keep working.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added

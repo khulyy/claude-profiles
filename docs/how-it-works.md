@@ -41,6 +41,10 @@ Claude Desktop finishes sign-in through a `claude://…` link. macOS gives that 
 
 It never logs link contents (they contain one-time codes), only "forwarded a link to <profile>". `claude-profiles router install` compiles it with `swiftc`, signs it ad hoc, and runs it as a launch agent.
 
+## 4. Moving a project
+
+Conversations are keyed by absolute folder path: `cwd` (and related fields) in each profile's `claude-code-sessions/**/local_*.json`, the transcript folder `<config>/projects/<path with every non-alphanumeric character replaced by '-'>`, and the `projects` map in `.claude.json`. `claude-profiles move` (`lib/move-project.py`, Python 3 standard library) plans every edit first, backs up the files it will touch, moves the folder, applies the edits, re-reads the result and rolls back on any mismatch. Where a profile keeps its data and config comes from its `meta` file, so adopted folders are found too.
+
 ## What can break
 
 Everything here leans on Claude Desktop behaving as it does today: the bundle layout, the data/config switches, the URL scheme. `claude-profiles doctor` checks the invariants and says which command repairs each one.

@@ -15,6 +15,8 @@ Each profile is its own copy of Claude Desktop with its own login, its own data 
 - **Several Claude Desktop windows at once**, each signed in to a different account.
 - **Tinted icons** (`--color blue`) so the Dock stays readable.
 - **Folder → account mapping** for the terminal. Work in `~/work/acme` and `claude` uses the "acme" account; no flags, no env vars.
+- **Move a project folder without losing its conversations** (`claude-profiles move`).
+- **Adopt a setup you already have** (`add --data-dir … --config-dir …`) instead of starting over.
 - **A link router** so the sign-in redirect (`claude://…`) lands in the window you were using, not a random one.
 - **`doctor`** to check versions, signatures and wiring, and **`update`** to rebuild profiles after Claude Desktop updates.
 
@@ -55,7 +57,7 @@ claude-profiles which                        # who owns this folder?
 
 | Command | What it does |
 |---|---|
-| `add <name> [--title T] [--color C]` | Create a profile. Colors: red yellow green teal blue purple pink gray, or hue degrees. |
+| `add <name> [--title T] [--color C] [--data-dir D] [--config-dir D]` | Create a profile. Colors: red yellow green teal blue purple pink gray, or hue degrees. `--data-dir` / `--config-dir` adopt existing folders (see below). |
 | `list` | Profiles, versions, running state. |
 | `open <name\|default>` | Open that profile's Claude Desktop. |
 | `update [name…\|--all]` | Rebuild from the current Claude.app (keeps login and data). Quit the profile first. |
@@ -63,6 +65,7 @@ claude-profiles which                        # who owns this folder?
 | `run <name\|default> [args]` | Run the `claude` CLI as a profile. |
 | `auto [args]` | Run `claude` as the profile mapped to the current folder (what the `claude` shell function calls). |
 | `map <folder> <name>` / `unmap <folder>` / `which [folder]` | Folder ↔ profile mapping. The longest matching folder wins. |
+| `move <old> <new> [--apply] [--refs-only] [--undo DIR]` | Move a project folder and keep every Claude conversation attached to it. Dry run unless `--apply`. Needs `python3`. |
 | `isolate [folder]` | Experimental. Turns off account-wide connectors for one project and creates its own `.mcp.json`. |
 | `router install\|uninstall\|status` | The `claude://` link router. |
 | `doctor` | Checks everything, tells you what to run to fix it. |
@@ -72,6 +75,30 @@ claude-profiles which                        # who owns this folder?
 Shell: `claude` (auto-picks by folder), `claude-<name>` (one per profile), `claude-as <name>`. Set `CLAUDE_PROFILES_NO_WRAP=1` before the integration loads if you'd rather keep your own `claude`.
 
 Environment: `CLAUDE_BIN` (path to the CLI), `CLAUDE_PROFILES_HOME` (default `~/.claude-profiles`), `CLAUDE_PROFILES_KEEP_API_KEY=1` (by default `ANTHROPIC_API_KEY` is removed so an exported key can't silently override the account login).
+
+## Adopting an existing setup
+
+If you already run Claude Desktop with its own `--user-data-dir` and its own `CLAUDE_CONFIG_DIR`, point a profile at them instead of creating new folders:
+
+```bash
+claude-profiles add work --data-dir "$HOME/Library/Application Support/Claude-Work" \
+                         --config-dir "$HOME/.claude-work"
+```
+
+Nothing is copied or moved. The folders are used as they are, a folder can belong to only one profile, and `--data-dir` can't be the default Claude's own folder. `remove --purge` moves adopted folders to the Trash like any other profile's data.
+
+## Moving a project
+
+Claude remembers each conversation by the absolute path of its folder. If you move the folder by hand, the conversations stay behind. Let `move` do both:
+
+```bash
+claude-profiles move ~/old/place/site ~/work/site            # dry run: shows what would change
+claude-profiles move ~/old/place/site ~/work/site --apply    # quit Claude Desktop first
+claude-profiles move ~/old/place/site ~/work/site --apply --refs-only   # you already moved the folder
+claude-profiles move --undo ~/.claude-profiles/backups/move-<time>
+```
+
+It rewrites the paths in every profile's conversation records, renames the matching transcript folders under `projects/`, updates `.claude.json` and your folder map, backs up everything it edits, checks the result and rolls back if anything is wrong. It refuses while the affected Claude Desktop is running. The text inside transcript `.jsonl` files is not rewritten. Claude does not document these formats, so a Claude update can change them: read the dry run and keep the backup.
 
 ## After Claude Desktop updates
 
@@ -102,6 +129,7 @@ What this project does differently: separate Claude Code history per profile, th
 - **Relies on Claude Desktop internals** (`--user-data-dir`, `CLAUDE_CONFIG_DIR`, the bundle layout, the `claude://` scheme). A future Claude release can break it. `doctor` is there to tell you quickly.
 - **The link router has been exercised in dry-run only** by the test suite; real sign-in forwarding depends on how macOS delivers URLs on your version. If sign-in opens the wrong window, run `claude-profiles router status` and open an issue.
 - **Conversation history isn't shared** between profiles; that is how separate accounts work. Moving sessions between accounts is out of scope.
+- **`move` edits files Claude does not document** and needs `python3` (included with the Xcode Command Line Tools).
 - **`isolate` is experimental.** It relies on a settings key (`disableClaudeAiConnectors`) that may change or be ignored in some surfaces.
 - macOS only. The shell integration is zsh.
 
@@ -115,7 +143,7 @@ claude-profiles router uninstall
 
 ## Tests
 
-`tests/run.sh` runs the whole flow in a throwaway `HOME` (real profile builds, signing, map, run, update, remove). It never touches your real profiles or the `claude://` handler.
+`tests/run.sh` runs the whole flow in a throwaway `HOME` (real profile builds, signing, map, adopt, move, run, update, remove). It never touches your real profiles or the `claude://` handler. `python3 tests/test_move.py` tests `move` on made-up conversations and needs no Claude installation.
 
 ## How it works
 

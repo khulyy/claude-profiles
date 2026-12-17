@@ -17,6 +17,7 @@ Thanks for helping. This is a small project; keep changes small and focused.
 git clone https://github.com/khulyy/claude-profiles.git
 cd claude-profiles
 tests/run.sh        # sandboxed end-to-end test, needs Claude Desktop installed
+python3 tests/test_move.py   # `move` on made-up data, no Claude needed
 ```
 
 The test suite runs in a throwaway `HOME` and never touches real profiles or the `claude://` handler. Please keep it that way, and add a check for every behavior you add or fix.
