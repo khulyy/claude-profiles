@@ -7,6 +7,12 @@
 
 Run several Claude accounts **side by side** on one Mac. No more signing out and back in.
 
+<p align="center">
+  <img src="docs/images/hero.png" alt="Illustration: three Claude Desktop windows side by side, one per profile, with one Dock icon each" width="860">
+</p>
+
+> **About the pictures in this README.** `claude-profiles` is a **command-line tool; it has no graphical interface** (yet, see [Limitations](#limitations-please-read)). The pictures are drawn **illustrations of the idea**, not screenshots of this project. The windows stand for Claude Desktop windows, one per profile, which is what the tool sets up; the letter icons and the sample conversation titles are made up. The terminal output shown in the animation and the terminal picture is real, shortened.
+
 Each profile is its own copy of Claude Desktop with its own login, its own data and its own Dock icon (tinted so you can tell them apart). The terminal side (Claude Code) follows along: a folder can be tied to a profile, and `claude` picks the right account by itself.
 
 > Unofficial community tool. Not affiliated with, endorsed by, or supported by Anthropic. "Claude" is a trademark of Anthropic. This project distributes **no** Anthropic software: it builds local copies from the Claude Desktop you installed yourself. Use it for accounts you own (work, personal, a client's); it does not and cannot get around any usage limit.
@@ -37,6 +43,10 @@ The link router and icon tinting need the Xcode Command Line Tools (`xcode-selec
 
 ## Quick start
 
+<p align="center">
+  <img src="docs/images/demo.gif" alt="Terminal animation: claude-profiles add, map, the claude command picking the profile, and move" width="760">
+</p>
+
 ```bash
 claude-profiles add work --color blue        # creates "Claude Work.app" in ~/Applications
 claude-profiles add personal --color green
@@ -45,6 +55,10 @@ claude-profiles open work                    # sign in once; it remembers
 ```
 
 For the terminal:
+
+<p align="center">
+  <img src="docs/images/terminal.png" alt="Terminal: claude-profiles add work, map ~/work work, then claude in ~/work/acme prints [claude profile: work]" width="760">
+</p>
 
 ```bash
 claude-profiles map ~/work work
@@ -92,6 +106,10 @@ Nothing is copied or moved. The folders are used as they are, a folder can belon
 
 Claude remembers each conversation by the absolute path of its folder. If you move the folder by hand, the conversations stay behind. Let `move` do both:
 
+<p align="center">
+  <img src="docs/images/move.png" alt="Illustration: a project folder moves from site-old to site and its three conversations follow" width="760">
+</p>
+
 ```bash
 claude-profiles move ~/old/place/site ~/work/site            # dry run: shows what would change
 claude-profiles move ~/old/place/site ~/work/site --apply    # quit Claude Desktop first
@@ -132,6 +150,7 @@ What this project does differently: separate Claude Code history per profile, th
 - **Conversation history isn't shared** between profiles; that is how separate accounts work. Moving sessions between accounts is out of scope.
 - **`move` edits files Claude does not document** and needs `python3` (included with the Xcode Command Line Tools).
 - **`isolate` is experimental.** It relies on a settings key (`disableClaudeAiConnectors`) that may change or be ignored in some surfaces.
+- **No graphical interface.** It is a command-line tool. A GUI may follow if enough people find the tool useful; nothing is promised.
 - macOS only. The shell integration is zsh.
 
 ## Uninstall everything
