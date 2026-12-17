@@ -68,6 +68,21 @@ claude-work                                  # or call a profile explicitly
 claude-profiles which                        # who owns this folder?
 ```
 
+## Not technical? Let an AI assistant do it
+
+You can use `claude-profiles` without typing commands yourself. Give any AI assistant (one that runs commands on your Mac, or a chat assistant that tells you what to paste) this prompt:
+
+```text
+I am not technical. I want to use "claude-profiles"
+(https://github.com/khulyy/claude-profiles) so I can use more than one
+Claude account on my Mac at the same time. First read AGENTS.md from that
+project and follow it exactly. Ask me what I want, one question at a time,
+explain every step in simple words, and ask for my yes before anything that
+changes or deletes something. Never ask me for passwords.
+```
+
+[`AGENTS.md`](AGENTS.md) is the instruction file written for the assistant (rules, commands, playbooks). The [beginner's guide](docs/for-beginners.md) has more prompts for common tasks.
+
 ## Commands
 
 | Command | What it does |
@@ -184,4 +199,4 @@ MIT. Copyright (c) 2026 Khuly. See [LICENSE](LICENSE).
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).
+AI assistants: see [AGENTS.md](AGENTS.md) (also [llms.txt](llms.txt)). Everyone else: see [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).

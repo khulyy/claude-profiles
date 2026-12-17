@@ -1,0 +1,15 @@
+# claude-profiles
+
+> Run several Claude accounts side by side on one Mac (macOS only). Each profile is its own copy of Claude Desktop with its own login, data and Dock icon; the terminal side (Claude Code) follows by folder. It is a command-line tool with no graphical interface. Unofficial; not affiliated with Anthropic.
+
+## For AI assistants helping a user
+
+- [AGENTS.md](https://github.com/khulyy/claude-profiles/blob/main/AGENTS.md): rules, command table and step-by-step playbooks. Read this first.
+- [Beginner's guide](https://github.com/khulyy/claude-profiles/blob/main/docs/for-beginners.md): what a non-technical person does, with copy-paste prompts.
+
+## Project docs
+
+- [README](https://github.com/khulyy/claude-profiles/blob/main/README.md): install, commands, limitations.
+- [How it works](https://github.com/khulyy/claude-profiles/blob/main/docs/how-it-works.md): the three ideas behind the tool.
+- [Contributing](https://github.com/khulyy/claude-profiles/blob/main/CONTRIBUTING.md): ground rules and checks.
+- [Changelog](https://github.com/khulyy/claude-profiles/blob/main/CHANGELOG.md)

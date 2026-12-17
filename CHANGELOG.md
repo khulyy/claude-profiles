@@ -18,6 +18,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Map and meta-file rewrites go through single helpers (`map_drop`, `meta_set`).
 
 ### Added
+- `AGENTS.md` (instructions for AI assistants: rules, commands, playbooks), `CLAUDE.md` pointing to it, `llms.txt`, and `docs/for-beginners.md` with copy-paste prompts for people with no technical background.
 - README illustrations in `docs/images/` (hero, terminal, `move` diagram, animation). They are drawn illustrations of the idea, not screenshots; the project has no GUI.
 - `move <old> <new>`: move a project folder and keep its Claude conversations attached (dry run by default, backup, check, rollback, `--undo`).
 - `add --data-dir` and `add --config-dir` to adopt existing Claude Desktop and Claude Code folders. Profiles now record `config_dir` in their `meta` file; older profiles keep working.
