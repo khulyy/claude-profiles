@@ -55,14 +55,14 @@ Quick check: `claude-profiles doctor` prints `ok`, `note` or `FAIL` lines and sa
 | `claude-profiles open <name\|default>` | Opens that profile's Claude Desktop. The person signs in once, in that window. | No (opens an app) | the window shows the right account |
 | `claude-profiles update [name…\|--all]` | Rebuilds profile apps from the installed Claude.app (keeps login and data). **The profile's window must be closed.** | Yes | `doctor` |
 | `claude-profiles remove <name>` | Removes the profile's app. Data is kept. | Yes | `list` |
-| `claude-profiles remove <name> --purge` | Also moves the profile's data to the Trash. If the profile adopted existing folders, it asks the person to type the profile name to confirm. | **Yes, destructive-ish** (Trash) | `list` |
+| `claude-profiles remove <name> --purge` | Also moves the profile's data to the Trash. If the profile adopted existing folders, it lists them and asks the person to type the profile name to confirm; run by an agent with no terminal it refuses and says to pass `--yes` (see "Remove a profile"). | **Yes, destructive-ish** (Trash) | `list` |
 | `claude-profiles map <folder> <name\|default>` | Terminal: everything under `<folder>` uses that profile. | Yes | `claude-profiles which <folder>` |
 | `claude-profiles unmap <folder>` | Removes a rule. | Yes | `which <folder>` |
 | `claude-profiles which [folder]` | Which profile owns the folder (`default` if none). | No | none |
 | `claude-profiles run <name\|default> [args]` | Runs the `claude` command as that profile. | No | none |
 | `claude-profiles auto [args]` | Runs `claude` as the profile mapped to the current folder. (The shell function `claude` calls this.) | No | none |
 | `claude-profiles move <old> <new>` | **Dry run**: shows what moving a project folder would change. | No | none |
-| `claude-profiles move <old> <new> --apply` | Moves the folder and fixes every Claude conversation so it stays attached. Backs up, checks, rolls back on failure. | **Yes** | `which <new>`, open the profile and look for the chats |
+| `claude-profiles move <old> <new> --apply` | Moves the folder and fixes every Claude conversation so it stays attached. Backs up, checks, rolls back on failure. Letter-case-only renames work; moves across disks are refused. | **Yes** | `which <new>`, open the profile and look for the chats |
 | `claude-profiles move <old> <new> --apply --refs-only` | The folder was already moved by hand; only fix the references. | Yes | same |
 | `claude-profiles move --undo <backup folder>` | Reverses a finished move (the backup folder is printed by `--apply`). | Yes | same |
 | `claude-profiles router install\|uninstall\|status` | The sign-in link router. `install` builds a small app and a background launch agent. | Yes (except `status`) | `router status` |
@@ -97,8 +97,8 @@ Profile apps are copies; they do not update by themselves.
 
 ### Move a project folder and keep its chats
 1. Ask for the old and new folder.
-2. Ask the person to quit Claude Desktop for the profile that holds those chats (the tool refuses while it runs).
-3. Dry run: `claude-profiles move OLD NEW`. Read the numbers back to the person ("3 conversations will follow, 1 transcript folder renamed").
+2. Ask the person to quit Claude Desktop for the profile that holds those chats, and to close any terminal where Claude Code is running inside that folder (the tool refuses while either is open). It also refuses to move a folder to another disk (the person can move it themselves in Finder, then you run the same command with `--refs-only`), and it may warn about other programs that sit in the folder, like a terminal. `--force` skips the running-program checks: never use it on your own.
+3. Dry run: `claude-profiles move OLD NEW`. Read the numbers back to the person ("3 conversations will follow, 1 transcript folder renamed") **and every `note:` line**. A note that some transcript folders "match no existing sub-folder; left untouched" is usually a deleted sub-folder or a similarly named neighbour (`site-v2`); it is harmless, but tell the person and ask if they expected it. A note about emoji or very long paths means the transcript folders will not be renamed; say so. A note "is shared with another folder" means two folders with non-Latin names share one transcript folder; only the moved folder's sessions are taken out, and that is correct. A note "profile changes" means the conversations will stay in the old profile's history while the new place uses another profile: tell the person and let them decide.
 4. On a clear yes: `claude-profiles move OLD NEW --apply`. Save the printed backup path and the undo command for the person.
 5. Verify: reopen the profile and ask them to confirm the chats are listed. If a chat does not appear, restart the app once. If something is wrong: `claude-profiles move --undo <backup folder>`.
 
@@ -107,7 +107,7 @@ Only if the person already runs Claude Desktop with its own data and config fold
 
 ### Remove a profile
 1. Ask if they want to keep their data (default) or trash it (`--purge`).
-2. The profile's window must be closed. `claude-profiles remove <name>` (add `--purge` only if they asked for it; if the profile adopted folders, the person must type the name when asked).
+2. The profile's window must be closed. `claude-profiles remove <name>` (add `--purge` only if they asked for it). If the profile adopted existing folders, the tool lists them and wants the person to type the profile name. Because you usually have no terminal, either ask the person to run that one command themselves in Terminal, or show them the folders and, **only after an explicit yes**, run it with `--yes`.
 3. Verify: `claude-profiles list`.
 
 ### Something is wrong
@@ -122,7 +122,7 @@ Only if the person already runs Claude Desktop with its own data and config fold
 - It does not share chats between profiles. Separate accounts have separate history.
 - It does not change, bypass or share usage limits, and must not be used to do so. Use accounts the person owns.
 - Intel Macs and macOS versions before 26 are untested. Claude Desktop updates can break it; `doctor` tells quickly.
-- `move` edits file formats that Claude does not document. That is why it backs up and verifies.
+- `move` edits file formats that Claude does not document. That is why it backs up and verifies. For unusual folder names (emoji, or very long paths) it may skip renaming the transcript folder and says so; report that to the person instead of hiding it.
 
 ## How to talk to the person (examples)
 
@@ -135,10 +135,10 @@ Only if the person already runs Claude Desktop with its own data and config fold
 ## If you are changing the code
 
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/how-it-works.md](docs/how-it-works.md) first.
-- Layout: `bin/claude-profiles` is the entry point and dispatcher; command code lives in `lib/sh/*.sh`; `lib/move-project.py` (Python 3, standard library only) implements `move`; `lib/router/main.swift` is the link router; `lib/tint-icon.swift` tints icons; `tests/` holds the tests.
+- Layout: `bin/claude-profiles` is a thin entry point and dispatcher; command code lives in `lib/sh/*.sh` (see "Code layout" in CONTRIBUTING.md for which module holds what); `lib/move-project.py` (Python 3, standard library only) implements `move`, and gets profile folders from the shell (`CLAUDE_PROFILES_DIRS`), so only the shell modules read a profile's `meta` file; `lib/router/main.swift` is the link router; `lib/tint-icon.swift` tints icons; `tests/` holds the tests.
 - The shell code must run on the stock macOS **bash 3.2** (no associative arrays, no `${var,,}`, no `mapfile`).
 - Never delete user data: destructive actions go to the Trash. Never log secrets; the router must not write `claude://` links.
 - Do not add Anthropic software, icons or other assets to this repository.
 - Code, comments, docs and commit messages are in English. Do not commit personal data (names, emails, home paths).
-- Run before proposing a change: `bash -n bin/claude-profiles install.sh tests/run.sh`, `zsh -n lib/shell.zsh`, `python3 tests/test_move.py`, and `tests/run.sh` if Claude Desktop is installed (it runs in a throwaway `HOME`).
+- Run before proposing a change: `bash -n bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh`, `zsh -n lib/shell.zsh`, `shellcheck -x bin/claude-profiles lib/sh/*.sh install.sh tests/run.sh` (if installed), `python3 tests/test_move.py`, and `tests/run.sh` if Claude Desktop is installed (it runs in a throwaway `HOME`). CI runs the static checks on Linux and the rest on macOS.
 - Update `README.md` and `CHANGELOG.md` when behavior changes.

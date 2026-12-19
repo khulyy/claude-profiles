@@ -11,6 +11,8 @@ afterwards and an undo.
     claude-profiles move OLD NEW --apply     do it
     claude-profiles move OLD NEW --apply --refs-only
                                             the folder is already at NEW; only fix the references
+    NEW may be inside OLD (turn a project into "group/project"); a transcript folder that Claude shares
+    between two folders whose names differ only in non-Latin letters is split session by session.
     claude-profiles move --undo BACKUP_DIR   put everything back from a backup this tool made
 
 Close Claude Desktop (the profiles that hold conversations of that folder) before --apply.
@@ -29,6 +31,7 @@ import time
 
 SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", ".next", "dist", "build", ".cache"}
 MAX_WALK = 50000     # sub-folders looked at when matching transcript folders
+NEST_TMP = ".cp-nest-tmp"   # temporary name while a folder is moved into a sub-folder of itself
 MAX_NAME = 200       # Claude shortens longer transcript folder names in a way this tool has not verified
 
 
@@ -92,6 +95,39 @@ def same_device(a, b):
         return True
 
 
+def map_owner(path, entries):
+    """Profile of the longest map rule that contains path (None = no rule, i.e. the default)."""
+    best, best_len = None, -1
+    for folder, profile in entries:
+        if under(path, folder) and len(folder) > best_len:
+            best, best_len = profile, len(folder)
+    return best
+
+
+def session_id(item):
+    return item[:-6] if item.endswith(".jsonl") else item
+
+
+def unnest(old, new):
+    """Undo a move of old into old/<something> (new): works from either half-done or finished state."""
+    tmp = old + NEST_TMP
+
+    def drop_empty_group():
+        d = os.path.dirname(new)
+        while under(d, old) and os.path.isdir(d) and not os.listdir(d):
+            os.rmdir(d)
+            d = os.path.dirname(d)
+    if os.path.isdir(tmp):                       # stopped before the folder reached NEW
+        drop_empty_group()
+    elif os.path.isdir(new):
+        os.rename(new, tmp)
+        drop_empty_group()
+    else:
+        return
+    if not os.path.exists(old):
+        os.rename(tmp, old)
+
+
 # ---------------------------------------------------------------- rewriting values
 
 def rewrite(obj, pairs, seen):
@@ -136,6 +172,8 @@ class Plan:
         self.claude_json = []  # (path, new_text)
         self.map_file = None  # (path, new_text)
         self.renames = []    # (src_dir, dst_dir)
+        self.items = []      # (src, dst): single sessions split out of a transcript folder shared with another folder
+        self.nested = False  # NEW is inside OLD
         self.folder_move = None
         self.profiles = set()
         self.warnings = []
@@ -195,12 +233,15 @@ def build_plan(a):
     old, new = clean(a.old), clean(a.new)
     if old == new:
         raise Fail("OLD and NEW are the same")
-    if under(new, old) or under(old, new):
-        raise Fail("one path is inside the other")
+    if under(old, new):
+        raise Fail("NEW is a parent folder of OLD")
     plan = Plan()
     plan.old, plan.new, plan.base, plan.support = old, new, base, support
 
     plan.case_only = False
+    plan.nested = under(new, old)
+    if plan.nested and a.refs_only:
+        raise Fail("--refs-only cannot be used when NEW is inside OLD")
     if a.refs_only:
         if not os.path.isdir(new):
             plan.warnings.append("--refs-only but %s does not exist (yet)" % new)
@@ -222,6 +263,7 @@ def build_plan(a):
         pairs.append((real_old, os.path.realpath(os.path.dirname(new)) + "/" + os.path.basename(new)))
 
     seen = set()
+    owners = {}          # session id -> folder it ran in, from every conversation record (not only the moved ones)
     # 1. conversation records of every Claude Desktop profile
     for root in session_roots(support, base):
         for f in sorted(glob.glob(os.path.join(root, "claude-code-sessions", "*", "*", "local_*.json"))):
@@ -232,6 +274,8 @@ def build_plan(a):
             except (OSError, ValueError):
                 plan.warnings.append("unreadable, skipped: %s" % f)
                 continue
+            if isinstance(obj, dict) and isinstance(obj.get("cliSessionId"), str) and isinstance(obj.get("cwd"), str):
+                owners[obj["cliSessionId"]] = obj["cwd"]
             s = set()
             new_obj = rewrite(obj, pairs, s)
             if s:
@@ -274,6 +318,14 @@ def build_plan(a):
     if os.path.isfile(mf):
         with open(mf, encoding="utf-8") as fh:
             lines = fh.read().split("\n")
+        rules = [(ln.partition("\t")[0], ln.partition("\t")[2]) for ln in lines if ln and not ln.startswith("#") and "\t" in ln]
+        after = [(n + p[len(o):] if under(p, o) else p, prof) for p, prof in rules for o, n in pairs[:1]]
+        was, will = map_owner(old, rules), map_owner(new, after)
+        if was != will:
+            plan.warnings.append("profile changes: %s is mapped to %s, but after the move %s is mapped to %s. The conversations stay in "
+                                 "the history of %s; Claude run in the new folder will not see them. Map the new folder to %s first "
+                                 "if that is not what you want."
+                                 % (old, was or "default", new, will or "default", was or "default", was or "default"))
         out, changed = [], False
         for ln in lines:
             if ln and not ln.startswith("#"):
@@ -308,6 +360,23 @@ def build_plan(a):
             dst = os.path.join(pd, enc(new + c[len(old):]))
             matched.add(os.path.basename(src))
             if src == dst or not os.path.isdir(src):
+                continue
+            mine, foreign, unknown = [], [], []
+            for item in sorted(os.listdir(src)):
+                owner = owners.get(session_id(item))
+                (unknown if owner is None else mine if under(owner, old) else foreign).append((item, owner))
+            if foreign:
+                # Claude gave this folder to more than one project (their names differ only in letters that
+                # become '-'). Move only the sessions that belong to this project.
+                for item, owner in mine:
+                    target = os.path.join(pd, enc(new + owner[len(old):]), item)
+                    if os.path.lexists(target) or target in taken:
+                        raise Fail("session already exists, would be overwritten: %s" % target)
+                    taken.add(target)
+                    plan.items.append((os.path.join(src, item), target))
+                plan.warnings.append("%s is shared with another folder: %d session(s) of this project are moved out of it%s"
+                                     % (os.path.basename(src), len(mine),
+                                        ("; %d item(s) with no conversation record stay where they are" % len(unknown)) if unknown else ""))
                 continue
             if collides(dst, src) or dst in taken:
                 raise Fail("transcript folder already exists, would be overwritten: %s" % dst)
@@ -385,7 +454,8 @@ def apply_plan(plan, backup_root, force):
         n += 1
         bdir = os.path.join(backup_root, "move-%s-%d" % (stamp, n))
     os.makedirs(bdir)
-    manifest = {"old": plan.old, "new": plan.new, "folder_moved": False, "renames": [], "files": []}
+    manifest = {"old": plan.old, "new": plan.new, "folder_moved": False, "nested": plan.nested,
+                "renames": [], "items": [], "made_dirs": [], "files": []}
 
     def save():
         with open(os.path.join(bdir, "manifest.json"), "w", encoding="utf-8") as fh:
@@ -398,7 +468,16 @@ def apply_plan(plan, backup_root, force):
         manifest["files"].append({"path": path, "backup": dst})
     save()
     try:
-        if plan.folder_move:
+        if plan.folder_move and plan.nested:
+            tmp = plan.old + NEST_TMP
+            if os.path.lexists(tmp):
+                raise Fail("temporary name is in use: %s" % tmp)
+            os.rename(plan.old, tmp)
+            os.makedirs(os.path.dirname(plan.new), exist_ok=True)
+            os.rename(tmp, plan.new)
+            manifest["folder_moved"] = True
+            save()
+        elif plan.folder_move:
             os.makedirs(os.path.dirname(plan.new), exist_ok=True)
             safe_rename(plan.old, plan.new)
             manifest["folder_moved"] = True
@@ -406,6 +485,13 @@ def apply_plan(plan, backup_root, force):
         for src, dst in plan.renames:
             safe_rename(src, dst)
             manifest["renames"].append([src, dst])
+            save()
+        for src, dst in plan.items:
+            if not os.path.isdir(os.path.dirname(dst)):
+                os.makedirs(os.path.dirname(dst))
+                manifest["made_dirs"].append(os.path.dirname(dst))
+            os.rename(src, dst)
+            manifest["items"].append([src, dst])
             save()
         for path, text in plan.metas + plan.claude_json + ([plan.map_file] if plan.map_file else []):
             write_atomic(path, text)
@@ -426,7 +512,7 @@ def verify(plan):
             obj = json.load(fh)
         s = set()
         rewrite(obj, [(plan.old, plan.new)], s)
-        if s:
+        if {x for x in s if not under(x, plan.new)}:      # (when NEW is inside OLD, strings under NEW are the new ones)
             problems.append("still points at the old path: %s" % path)
         cwd = obj.get("cwd")
         if isinstance(cwd, str) and under(cwd, plan.new) and not os.path.isdir(cwd):
@@ -434,6 +520,9 @@ def verify(plan):
     for _, dst in plan.renames:
         if not os.path.isdir(dst):
             problems.append("transcript folder missing: %s" % dst)
+    for _, dst in plan.items:
+        if not os.path.exists(dst):
+            problems.append("session missing: %s" % dst)
     return problems
 
 
@@ -443,10 +532,18 @@ def undo(bdir):
     for item in m["files"]:
         if os.path.exists(item["backup"]):
             shutil.copy2(item["backup"], item["path"])
+    for src, dst in reversed(m.get("items", [])):
+        if os.path.exists(dst) and not os.path.exists(src):
+            os.rename(dst, src)
+    for d in reversed(m.get("made_dirs", [])):
+        if os.path.isdir(d) and not os.listdir(d):
+            os.rmdir(d)
     for src, dst in reversed(m["renames"]):
         if os.path.isdir(dst) and (not os.path.exists(src) or same_file(src, dst)):
             safe_rename(dst, src)
-    if m["folder_moved"] and os.path.isdir(m["new"]) and (not os.path.exists(m["old"]) or same_file(m["old"], m["new"])):
+    if m.get("nested"):
+        unnest(m["old"], m["new"])
+    elif m["folder_moved"] and os.path.isdir(m["new"]) and (not os.path.exists(m["old"]) or same_file(m["old"], m["new"])):
         safe_rename(m["new"], m["old"])
     return m
 
@@ -456,9 +553,10 @@ def undo(bdir):
 def describe(plan, a):
     p = print
     p("%s -> %s" % (plan.old, plan.new))
-    p("  folder:           %s" % ("move" if plan.folder_move else "already moved (--refs-only)"))
+    p("  folder:           %s" % (("move into a sub-folder of itself (through a temporary name)" if plan.nested else "move")
+                                    if plan.folder_move else "already moved (--refs-only)"))
     p("  conversations:    %d record(s) in profile(s): %s" % (len(plan.metas), ", ".join(sorted(os.path.basename(x) for x in plan.profiles)) or "-"))
-    p("  transcript dirs:  %d to rename" % len(plan.renames))
+    p("  transcript dirs:  %d to rename%s" % (len(plan.renames), (", %d session(s) split out of shared folders" % len(plan.items)) if plan.items else ""))
     p("  .claude.json:     %d file(s)" % len(plan.claude_json))
     p("  map.tsv:          %s" % ("updated" if plan.map_file else "no change"))
     for w in plan.warnings:
