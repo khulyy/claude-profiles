@@ -18,6 +18,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Map and meta-file rewrites go through single helpers (`map_drop`, `meta_set`).
 
 ### Added
+- `move` can put a project inside a new group folder, including a folder inside itself (`~/work/site` to `~/work/site/web`): it renames the folder through a temporary name and undo works from any point.
+- `move` splits a transcript folder that Claude shares between two folders. Claude turns every non-Latin letter into `-`, so two Arabic (or other non-Latin) folder names of the same length end up in one transcript folder. `move` now reads the conversation records and moves only the sessions of the folder being moved, leaving the other folder's sessions where they are.
+- `move` warns when the folder is moved to a place that the map gives to another profile, because its old conversations stay in the first profile's history.
 - `AGENTS.md` (instructions for AI assistants: rules, commands, playbooks), `CLAUDE.md` pointing to it, `llms.txt`, and `docs/for-beginners.md` with copy-paste prompts for people with no technical background.
 - README illustrations in `docs/images/` (hero, terminal, `move` diagram, animation). They are drawn illustrations of the idea, not screenshots; the project has no GUI.
 - `move <old> <new>`: move a project folder and keep its Claude conversations attached (dry run by default, backup, check, rollback, `--undo`).
