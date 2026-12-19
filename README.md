@@ -134,6 +134,8 @@ claude-profiles move --undo ~/.claude-profiles/backups/move-<time>
 
 It rewrites the paths in every profile's conversation records, renames the matching transcript folders under `projects/`, updates `.claude.json` and your folder map, backs up everything it edits, checks the result and rolls back if anything is wrong. **It stops** while the affected Claude Desktop is running, and while a Claude Code session has the folder as its working directory (`--force` overrides). Other programs that sit in the folder, like a terminal, only get a warning, because they may break when it moves. It also stops if the new place is on another disk or volume (move the folder yourself, then use `--refs-only`).
 
+The new place may be **inside the old one** (`move ~/work/site ~/work/site/web`), which is how you turn a project into a group of projects. If Claude keeps two folders' sessions in one transcript folder (it happens with folder names in Arabic or any non-Latin script, because every such letter becomes `-`), only the moved folder's sessions are taken out of it. If the map would give the new place to a different profile, the dry run says so, because the old conversations stay in the first profile's history.
+
 **What it does not do, exactly:**
 
 - It matches transcript folders to real sub-folders at any depth (it skips `node_modules`, `.git`, `.venv`, `dist`, `build` and similar, and stops after 50,000 sub-folders). Transcript folders that start like your project's but match nothing on disk (a sub-folder you deleted, or a sibling such as `site-v2`) are listed in the dry run and left alone, because their names alone can't tell which they are.
