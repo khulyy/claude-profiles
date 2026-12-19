@@ -176,8 +176,12 @@ class Tests(Env):
         self.assertTrue(os.path.isdir(self.old))
         self.assertFalse(os.path.exists(self.new))
 
-    def test_refuses_nested_paths(self):
-        self.assertEqual(self.run_tool(new=self.old + "/inner"), 1)
+    def test_refuses_when_new_is_a_parent_of_old(self):
+        self.assertEqual(self.run_tool(new=os.path.dirname(self.old)), 1)
+
+    def test_refs_only_cannot_be_used_for_a_move_into_a_sub_folder(self):
+        os.makedirs(self.old + "/code")
+        self.assertEqual(self.run_tool("--refs-only", new=self.old + "/code"), 1)
 
     def test_refuses_while_claude_runs(self):
         real = cmp.running_profiles
@@ -300,6 +304,123 @@ class Tests(Env):
         before = self.snapshot()
         self.assertEqual(self.run_tool("--apply"), 1)
         self.assertEqual(before, self.snapshot())
+
+
+    # ---- grouping: NEW inside OLD ------------------------------------------------------------------
+
+    def test_move_a_project_into_a_sub_folder_of_itself(self):
+        new = self.old + "/code"
+        self.assertEqual(self.run_tool("--apply", new=new), 0)
+        self.assertTrue(os.path.isfile(new + "/f.txt"))
+        self.assertTrue(os.path.isdir(new + "/app"))                  # its own sub-folder came along
+        self.assertEqual(os.listdir(self.old), ["code"])
+        self.assertEqual(jload(self.m1)["cwd"], new)
+        self.assertEqual(jload(self.m2)["cwd"], new + "/app")
+        self.assertEqual(jload(self.m3)["cwd"], self.sibling)
+        names = os.listdir(self.projects)
+        self.assertIn(enc(new), names)
+        self.assertIn(enc(new + "/app"), names)
+        self.assertNotIn(enc(self.old), names)
+        self.assertEqual(set(jload(self.cj)["projects"]), {new, self.sibling})
+
+    def test_move_into_a_sub_folder_can_be_undone(self):
+        before = self.snapshot()
+        self.run_tool("--apply", new=self.old + "/code")
+        b = os.path.join(self.bk, sorted(os.listdir(self.bk))[0])
+        self.assertEqual(cmp.main(["--undo", b]), 0)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(sorted(os.listdir(self.old)), ["app", "f.txt"])
+
+    def test_move_into_a_sub_folder_rolls_back_when_the_check_fails(self):
+        real = cmp.verify
+        cmp.verify = lambda plan: ["forced failure"]
+        self.addCleanup(setattr, cmp, "verify", real)
+        before = self.snapshot()
+        self.assertEqual(self.run_tool("--apply", new=self.old + "/code"), 1)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(sorted(os.listdir(self.old)), ["app", "f.txt"])
+
+    # ---- profile change warning --------------------------------------------------------------------
+
+    def test_warns_when_the_move_changes_the_profile_of_the_folder(self):
+        # self.sub inherits "work" from the rule on its parent; under the sibling it would inherit "other"
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(self.run_tool(old=self.sub, new=self.sibling + "/inner"), 0)
+        self.assertIn("profile changes", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(self.run_tool(old=self.sub, new=self.old + "/inner"), 0)      # stays under "work"
+            self.assertEqual(self.run_tool(), 0)                                          # the rule itself moves along
+        self.assertNotIn("profile changes", out.getvalue())
+
+
+class SharedTranscriptFolder(Env):
+    """Claude turns every non-Latin letter into '-', so two folders can share one transcript folder."""
+
+    def record(self, name, sid, cwd):
+        d = os.path.join(self.support, "Claude", "claude-code-sessions", "a", "org")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, name + ".json")
+        jput(p, {"sessionId": name, "cliSessionId": sid, "cwd": cwd, "originCwd": cwd}, ensure_ascii=False)
+        return p
+
+    def setUp(self):
+        super().setUp()
+        self.a = os.path.join(self.home, "WS", "\u0627\u0628\u062c")
+        self.b = os.path.join(self.home, "WS", "\u062f\u0647\u0648")
+        for d in (self.a, self.b):
+            os.makedirs(d)
+        self.assertEqual(enc(self.a), enc(self.b))
+        self.shared = os.path.join(self.projects, enc(self.a))
+        os.makedirs(self.shared)
+        for sid in ("sa", "sb"):
+            put(os.path.join(self.shared, sid + ".jsonl"), "{}")
+            os.makedirs(os.path.join(self.shared, sid))
+        put(os.path.join(self.shared, "sa", "x"), "1")
+        os.makedirs(os.path.join(self.shared, "memory"))
+        self.ra = self.record("local_a", "sa", self.a)
+        self.rb = self.record("local_b", "sb", self.b)
+        self.new = os.path.join(self.home, "WS", "grp", "a-new")
+
+    def test_only_the_sessions_of_the_moved_folder_leave_the_shared_folder(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(self.run_tool("--apply", old=self.a, new=self.new), 0)
+        self.assertIn("shared with another folder", out.getvalue())
+        moved = os.path.join(self.projects, enc(self.new))
+        self.assertTrue(os.path.isfile(moved + "/sa.jsonl"))
+        self.assertTrue(os.path.isfile(moved + "/sa/x"))                      # the session's own sub-folder too
+        self.assertFalse(os.path.exists(self.shared + "/sa.jsonl"))
+        self.assertTrue(os.path.isfile(self.shared + "/sb.jsonl"))             # the other folder keeps its session
+        self.assertTrue(os.path.isdir(self.shared + "/memory"))                # no record: stays, and is reported
+        self.assertEqual(jload(self.ra)["cwd"], self.new)
+        self.assertEqual(jload(self.rb)["cwd"], self.b)
+
+    def test_split_can_be_undone(self):
+        before = self.snapshot2()
+        self.run_tool("--apply", old=self.a, new=self.new)
+        b = os.path.join(self.bk, sorted(os.listdir(self.bk))[0])
+        self.assertEqual(cmp.main(["--undo", b]), 0)
+        self.assertEqual(before, self.snapshot2())
+        self.assertFalse(os.path.exists(os.path.join(self.projects, enc(self.new))))
+
+    def snapshot2(self):
+        out = {}
+        for root in (self.support, self.projects):
+            for cur, dirs, files in os.walk(root):
+                for d in dirs:
+                    out[os.path.join(cur, d)] = None
+                for f in files:
+                    out[os.path.join(cur, f)] = slurp(os.path.join(cur, f), "rb")
+        return out
+
+    def test_a_folder_that_shares_nothing_is_still_renamed_whole(self):
+        # sanity: the normal path is unchanged when no other folder owns a session in the transcript folder
+        os.rename(self.b, self.b + "-gone")
+        self.rb = self.record("local_b", "sb", self.b + "-gone")
+        self.assertEqual(self.run_tool("--apply", old=self.a, new=self.new), 0)
+        self.assertTrue(os.path.isdir(os.path.join(self.projects, enc(self.new))))
 
 
 if __name__ == "__main__":
