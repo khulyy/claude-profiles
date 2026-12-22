@@ -54,6 +54,7 @@ Quick check: `claude-profiles doctor` prints `ok`, `note` or `FAIL` lines and sa
 | `claude-profiles add <name> --data-dir <folder> --config-dir <folder>` | Same, but **adopts existing folders** instead of creating new ones (absolute paths; nothing is copied or moved). | Yes | `list`, `doctor` |
 | `claude-profiles open <name\|default>` | Opens that profile's Claude Desktop. The person signs in once, in that window. | No (opens an app) | the window shows the right account |
 | `claude-profiles update [name…\|--all]` | Rebuilds profile apps from the installed Claude.app (keeps login and data). **The profile's window must be closed.** | Yes | `doctor` |
+| `claude-profiles update <name> --color <color>` | Same, and changes that one profile's icon color (`none` gives the original icon back). The window must be closed. | Yes | `list`, then look at the Dock |
 | `claude-profiles remove <name>` | Removes the profile's app. Data is kept. | Yes | `list` |
 | `claude-profiles remove <name> --purge` | Also moves the profile's data to the Trash. If the profile adopted existing folders, it lists them and asks the person to type the profile name to confirm; run by an agent with no terminal it refuses and says to pass `--yes` (see "Remove a profile"). | **Yes, destructive-ish** (Trash) | `list` |
 | `claude-profiles map <folder> <name\|default>` | Terminal: everything under `<folder>` uses that profile. | Yes | `claude-profiles which <folder>` |
@@ -89,11 +90,28 @@ After `./install.sh`, the shell also has: `claude` (picks the profile from the c
 2. `claude-profiles map ~/work work`, then verify with `claude-profiles which ~/work/some-project` (should print `work`).
 3. Tell the person: in a project under that folder, typing `claude` now prints `[claude profile: work]` and uses that account.
 
-### After Claude Desktop updates
-Profile apps are copies; they do not update by themselves.
-1. `claude-profiles doctor`. If it says a profile is outdated:
-2. Ask the person to **quit that profile's window** (Cmd+Q). Then `claude-profiles update <name>` (or `--all` after all profile windows are closed).
-3. Verify: `claude-profiles doctor` says all good.
+### After Claude Desktop updates ("update my profile", "Couldn't install the update")
+Profile apps are copies; they do not update by themselves, and the **update button inside a profile's window never works**. A profile that notices a newer Claude shows a box "Couldn't install the update ... Could not locate update bundle for com.anthropic.claudefordesktop.<name>". The box is harmless (the person clicks OK); it means "the original Claude has to be updated first, then this profile rebuilt". Do the steps in this order:
+
+1. `claude-profiles list`. Compare the `default` version with the profile's version.
+2. **The original Claude must be updated first**, and only the person can do that: you must not quit, edit or replace it (rules 4 and 7), and if you are running inside the Claude Desktop app, quitting it also stops you. Ask them to quit the original Claude (Cmd+Q) and open it again, or to use Claude > Check for Updates. Then run `list` again and check that the `default` version went up. If the profile shows the update box while `default` and the profile already have the same version, a newer release exists that the original has not installed yet: same step.
+3. Ask the person to **quit that profile's window** (Cmd+Q). Do not quit it for them.
+4. `claude-profiles update <name>` for the profile they asked about. Use `--all` only if they asked for all profiles and every profile window is closed. Login, data and the icon color are kept.
+5. Verify: `claude-profiles list` shows the same version for `default` and the profile, and `claude-profiles doctor` says all good. Then `claude-profiles open <name>` and ask the person to confirm that their account, their chats and the icon color are right. You cannot see their Dock; ask.
+6. Icon color wrong or missing: `claude-profiles update <name> --color <color>` (window closed). If the Dock still shows the old icon afterwards, the Dock is showing a remembered copy: ask the person to remove the icon from the Dock and add the app again, or to run `killall Dock` themselves (it only redraws the Dock).
+
+Things to tell the person so they are not surprised:
+- Profile apps live in **`~/Applications`** (the Applications folder inside their home folder, Finder: Go > Home > Applications), not in the main Applications folder. `open -R "<app path from list>"` shows it in Finder.
+- The first launch after a rebuild may ask for Keychain access once; they should allow it.
+
+### A profile app that `list` does not show
+If `~/Applications` holds a `Claude <Something>.app` that `claude-profiles list` does not show, it was made by hand or by another tool, so `update` cannot rebuild it. To bring it under `claude-profiles` without losing its login or chats:
+
+1. Read its launcher to find its two folders (read-only): `cat "<app>/Contents/MacOS/Claude"` shows `CLAUDE_CONFIG_DIR=...` and `--user-data-dir=...`. Note its bundle id too (`defaults read "<app>/Contents/Info" CFBundleIdentifier`): the part after `com.anthropic.claudefordesktop.` is the profile name to use, so the rebuilt app keeps the same identity.
+2. Ask the person to quit that window. Explain that the old app (the app only, not its data) goes to the Trash and a fresh one is built on the same folders, and wait for a yes.
+3. Move the old app to the Trash (`mv` into `~/.Trash`, never `rm`), because `add` refuses when an app of that name already exists.
+4. `claude-profiles add <name> --title "<Same Title>" --color <its color> --data-dir "<data folder>" --config-dir "<config folder>"`. **Ask which icon color it had and pass `--color`**; without it the icon goes back to the original orange.
+5. Verify as in step 5 above.
 
 ### Move a project folder and keep its chats
 1. Ask for the old and new folder.
@@ -112,9 +130,10 @@ Only if the person already runs Claude Desktop with its own data and config fold
 
 ### Something is wrong
 1. `claude-profiles doctor`. Quote the `FAIL` lines to the person and apply the fix each one names (usually `update <name>`, after the window is closed).
-2. Sign-in opens the wrong window: `claude-profiles router status`; if it is not installed or not running, offer `router install`.
-3. `claude` says command not found: the Claude Code `claude` command is not installed or not on the PATH. That is a separate tool; help the person install it from Anthropic's instructions, or set `CLAUDE_BIN`.
-4. Still stuck: ask the person to copy the output of `claude-profiles doctor` (it holds no passwords), your macOS version and the Claude Desktop version into a [GitHub issue](https://github.com/khulyy/claude-profiles/issues), after removing anything private.
+2. A box "Couldn't install the update" in a profile's window, or a profile icon that lost its color: see "After Claude Desktop updates".
+3. Sign-in opens the wrong window: `claude-profiles router status`; if it is not installed or not running, offer `router install`.
+4. `claude` says command not found: the Claude Code `claude` command is not installed or not on the PATH. That is a separate tool; help the person install it from Anthropic's instructions, or set `CLAUDE_BIN`.
+5. Still stuck: ask the person to copy the output of `claude-profiles doctor` (it holds no passwords), your macOS version and the Claude Desktop version into a [GitHub issue](https://github.com/khulyy/claude-profiles/issues), after removing anything private.
 
 ## What it cannot do (say so honestly)
 

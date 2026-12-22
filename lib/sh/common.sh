@@ -22,7 +22,7 @@ die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 say()  { printf '%s\n' "$*"; }
 
-plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
+plist_get() { [ -f "$1" ] || return 1; /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
 plist_set() {
   /usr/libexec/PlistBuddy -c "Set :$2 $3" "$1" >/dev/null 2>&1 ||
     /usr/libexec/PlistBuddy -c "Add :$2 string $3" "$1" >/dev/null

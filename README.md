@@ -90,7 +90,8 @@ changes or deletes something. Never ask me for passwords.
 | `add <name> [--title T] [--color C] [--data-dir D] [--config-dir D]` | Create a profile. Colors: red yellow green teal blue purple pink gray, or hue degrees. `--data-dir` / `--config-dir` adopt existing folders (see below). |
 | `list` | Profiles, versions, running state. |
 | `open <name\|default>` | Open that profile's Claude Desktop. |
-| `update [name…\|--all]` | Rebuild from the current Claude.app (keeps login and data). Quit the profile first. |
+| `update [name…\|--all]` | Rebuild from the current Claude.app (keeps login, data and icon color). Quit the profile first. |
+| `update <name> --color C` | Same, and change that profile's icon color (`none` for the original icon). |
 | `remove <name> [--purge [--yes]]` | Remove the app. Data is kept unless `--purge`, which moves it to the Trash (adopted folders need you to type the profile name, or `--yes`). |
 | `run <name\|default> [args]` | Run the `claude` CLI as a profile. |
 | `auto [args]` | Run `claude` as the profile mapped to the current folder (what the `claude` shell function calls). |
@@ -114,6 +115,8 @@ If you already run Claude Desktop with its own `--user-data-dir` and its own `CL
 claude-profiles add work --data-dir "$HOME/Library/Application Support/Claude-Work" \
                          --config-dir "$HOME/.claude-work"
 ```
+
+If an app called `Claude <Title>.app` is already in `~/Applications` (for example one you built by hand), move it to the Trash first, and pass `--color` if its icon was tinted.
 
 Nothing is copied or moved. The folders are used as they are, a folder can belong to only one profile, and `--data-dir` can't be the default Claude's own folder. `remove --purge` moves adopted folders to the Trash like any other profile's data, but because they existed before the profile it first lists them and makes you type the profile name (or pass `--yes`).
 
@@ -147,12 +150,18 @@ The new place may be **inside the old one** (`move ~/work/site ~/work/site/web`)
 
 ## After Claude Desktop updates
 
-Profile apps are copies, so they don't update themselves. After Claude updates:
+Profile apps are copies, so they don't update themselves, and the update button inside a profile's window can't work. When a newer Claude is out, a profile may show **"Couldn't install the update … Could not locate update bundle for com.anthropic.claudefordesktop.<name>"**. That box is harmless: click OK, then:
+
+1. Update the original Claude (quit it and open it again, or Claude > Check for Updates).
+2. Quit the profile's window.
+3. Rebuild the profile:
 
 ```bash
 claude-profiles doctor          # shows which profiles are outdated
-claude-profiles update --all    # quit the profile windows first
+claude-profiles update work     # one profile; or --all once every profile window is closed
 ```
+
+Login, data and the icon color are kept. To change a profile's color later: `claude-profiles update work --color blue`. If the Dock keeps showing the old icon, remove it from the Dock and add the app again from `~/Applications`, or run `killall Dock`.
 
 ## Alternatives
 
