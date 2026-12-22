@@ -34,6 +34,7 @@ check "launcher replaces executable"   test -f "$APP_W/Contents/MacOS/Claude.rea
 check "launcher sets the config dir"   grep -q "CLAUDE_CONFIG_DIR=" "$APP_W/Contents/MacOS/Claude"
 check "own bundle id"                  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_W/Contents/Info.plist")" = "com.anthropic.claudefordesktop.work"
 check "signature is valid"             codesign --verify --deep "$APP_W"
+check "tinted icon is not overridden"  bash -c "! /usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' '$APP_W/Contents/Info.plist'"
 check "doesn't claim claude://"        bash -c "! /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' '$APP_W/Contents/Info.plist' | grep -qw claude"
 check "source app untouched"           test -f "$SRC/Contents/MacOS/Claude"
 check "duplicate name is refused"      bash -c "! '$CP' add work"
@@ -62,6 +63,12 @@ check "isolate writes .mcp.json"       test -f "$T/proj/b/.mcp.json"
 "$CP" update work >/dev/null
 check "update keeps one source_version" test "$(grep -c '^source_version=' "$HOME/.claude-profiles/profiles/work/meta")" = 1
 check "update keeps the app valid"     codesign --verify --deep "$APP_W"
+check "update keeps the color"         grep -q '^color=blue$' "$HOME/.claude-profiles/profiles/work/meta"
+"$CP" update work --color green >/dev/null
+check "update --color records the color" grep -q '^color=green$' "$HOME/.claude-profiles/profiles/work/meta"
+check "update --color keeps the app valid" codesign --verify --deep "$APP_W"
+check "update --color needs one profile" bash -c "! '$CP' update --color red"
+check "update --color refuses a bad color" bash -c "! '$CP' update work --color nope"
 check "doctor is clean"                "$CP" doctor
 
 # adopting existing folders

@@ -67,8 +67,12 @@ patch_app() { # app bundle_id title data_dir config_dir color
     icon="$(plist_get "$plist" CFBundleIconFile)"
     case "$icon" in ""|*.icns) ;; *) icon="$icon.icns" ;; esac
     if [ -n "$icon" ] && [ -f "$app/Contents/Resources/$icon" ]; then
-      tint_icon "$app/Contents/Resources/$icon" "$app/Contents/Resources/tinted-new.icns" "$color" &&
+      if tint_icon "$app/Contents/Resources/$icon" "$app/Contents/Resources/tinted-new.icns" "$color"; then
         mv "$app/Contents/Resources/tinted-new.icns" "$app/Contents/Resources/$icon"
+        # Newer Claude builds also name an icon in Assets.car (CFBundleIconName),
+        # and macOS prefers it over the .icns. Drop the key so the tinted file is used.
+        /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$plist" >/dev/null 2>&1
+      fi
       rm -f "$app/Contents/Resources/tinted-new.icns"
     fi
   fi
@@ -76,6 +80,11 @@ patch_app() { # app bundle_id title data_dir config_dir color
   xattr -dr com.apple.quarantine "$app" 2>/dev/null
   codesign --force --deep --sign - "$app" >/dev/null 2>&1 ||
     die "ad-hoc code signing failed for $app"
+
+  # Make macOS drop its cached icon for this path (a rebuilt app keeps the path).
+  touch "$app"
+  local lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  [ ! -x "$lsreg" ] || "$lsreg" -f "$app" >/dev/null 2>&1 || true
 }
 
 clone_app() { # src dst  (APFS clone when possible: instant and nearly free)

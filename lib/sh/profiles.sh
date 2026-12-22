@@ -141,13 +141,44 @@ update_one() {
 }
 
 cmd_update() {
+  local targets="" n color="" set_color=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --all) shift ;;
+      --color) [ $# -ge 2 ] || die "--color needs a value"; color="$2"; set_color=1; shift 2 ;;
+      -h|--help) update_usage; return 0 ;;
+      -*) die "unknown option: $1" ;;
+      *) profile_exists "$1" || die "unknown profile: $1"; targets="$targets$1
+"; shift ;;
+    esac
+  done
   need_source_app
-  local targets="" n
-  if [ "${1:-}" = "--all" ] || [ $# -eq 0 ]; then targets="$(list_profiles)"
-  else for n in "$@"; do profile_exists "$n" || die "unknown profile: $n"; targets="$targets$n
-"; done; fi
+  if [ $set_color -eq 1 ]; then
+    # shellcheck disable=SC2086
+    set -- $targets
+    [ $# -eq 1 ] || die "--color needs exactly one profile name"
+    [ "$color" != none ] || color=""
+    [ -z "$color" ] || color_to_rotation "$color" >/dev/null || die "unknown color '$color' (red yellow green teal blue purple pink gray, degrees, or none)"
+    is_running "$(meta_get "$(profile_dir "$1")" app)" && die "'$1' is running; quit it first"
+    meta_set "$(profile_dir "$1")" color "$color"
+  fi
+  [ -n "$targets" ] || targets="$(list_profiles)"
   [ -n "$targets" ] || { say "no profiles to update"; return 0; }
   for n in $targets; do update_one "$n"; done
+}
+
+update_usage() {
+  cat <<'EOF2'
+usage: claude-profiles update [name ...|--all]
+       claude-profiles update <name> --color <color>
+
+Rebuilds profile apps from the installed Claude.app. Login, data and the icon
+color are kept. Quit the profile's window first.
+
+  --color    change one profile's icon color while rebuilding it:
+             red yellow green teal blue purple pink gray, hue degrees,
+             or 'none' for the original icon
+EOF2
 }
 
 # ---- list / open / remove ---------------------------------------------------

@@ -42,6 +42,7 @@ Desktop profiles
   list                                 profiles, versions, running state
   open <name|default>                  open a profile's Claude Desktop
   update [name ...|--all]              rebuild profiles from the installed Claude.app
+  update <name> --color C              ...and change that profile's icon color
   remove <name> [--purge [--yes]]      remove the app (data kept unless --purge)
 
 Terminal (Claude Code)
